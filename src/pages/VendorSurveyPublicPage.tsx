@@ -73,7 +73,7 @@ export default function VendorSurveyPublicPage() {
         window.location.hostname !== 'localhost';
 
       let apiUrl = isProduction
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       console.log("🔍 Environment Detection:", {
@@ -174,7 +174,7 @@ export default function VendorSurveyPublicPage() {
     try {
       const isProduction = import.meta.env.PROD || window.location.hostname !== 'localhost';
       const apiUrl = isProduction
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       const response = await fetch(`${apiUrl}/vendor-lite/validate-pre-screener?pid=${encodeURIComponent(pid)}`, {
@@ -281,7 +281,7 @@ export default function VendorSurveyPublicPage() {
       try {
         const isProduction = import.meta.env.PROD || window.location.hostname !== 'localhost';
         const apiUrl = isProduction
-          ? 'https://survey-panelgo.onrender.com'
+          ? 'https://survey-panelgo-zuwq.onrender.com'
           : 'http://localhost:3000';
 
         const surveyResponse = await fetch(`${apiUrl}/vendor-lite/survey/${token}`);
@@ -373,7 +373,7 @@ export default function VendorSurveyPublicPage() {
 
       // PASS → external survey (TEST MODE ONLY - SurveysGenie)
       let finalUrl = "https://surveys.surveysgenie.com/survey?s=MTAwMDEyMjU2&r=39498030&source=17&PID=" + rid;
-      const base = "https://survey-panelgo.onrender.com/external/redirect";
+      const base = "https://survey-panelgo-zuwq.onrender.com/external/redirect";
 
       finalUrl +=
         `&return_url=${encodeURIComponent(`${base}/complete?rid=${rid}&transactionId=${transactionId}`)}` +
@@ -395,7 +395,7 @@ export default function VendorSurveyPublicPage() {
       // ... existing internal submission logic ...
       const isProduction = import.meta.env.PROD || window.location.hostname !== 'localhost';
       const apiUrl = isProduction
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       const response = await fetch(`${apiUrl}/vendor-lite/submit?pid=${encodeURIComponent(pid)}`, {

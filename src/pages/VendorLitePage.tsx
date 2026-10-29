@@ -42,7 +42,7 @@ export default function VendorLitePage() {
 
       // Load survey data directly into this component
       const apiUrl = import.meta.env.PROD
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       fetch(`${apiUrl}/external/data/${token}`)
@@ -149,7 +149,7 @@ export default function VendorLitePage() {
   const fetchVendors = async () => {
     try {
       const apiUrl = import.meta.env.PROD
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       const response = await fetch(`${apiUrl}/vendor-lite/vendor`);
@@ -178,7 +178,7 @@ export default function VendorLitePage() {
 
     try {
       const apiUrl = import.meta.env.PROD
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       const response = await fetch(`${apiUrl}/vendor-lite/vendor`, {
@@ -230,7 +230,7 @@ export default function VendorLitePage() {
 
     try {
       const apiUrl = import.meta.env.PROD
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       if (surveyForm.type === 'internal') {
@@ -449,7 +449,7 @@ export default function VendorLitePage() {
       console.log("❌ External Prescreener Failed (Punching into Analysis)");
       const token = localStorage.getItem("ext_token") || "";
       const apiUrl = import.meta.env.PROD
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       // Hit our backend redirect endpoint which will log the termination and then send them to the vendor
@@ -464,7 +464,7 @@ export default function VendorLitePage() {
     try {
       const isProduction = import.meta.env.PROD || window.location.hostname !== 'localhost';
       const apiUrl = isProduction
-        ? 'https://survey-panelgo.onrender.com'
+        ? 'https://survey-panelgo-zuwq.onrender.com'
         : 'http://localhost:3000';
 
       // First test if vendor-lite routes are working
@@ -618,7 +618,7 @@ export default function VendorLitePage() {
         try {
           const isProduction = import.meta.env.PROD || window.location.hostname !== 'localhost';
           const apiUrl = isProduction
-            ? 'https://survey-panelgo.onrender.com'
+            ? 'https://survey-panelgo-zuwq.onrender.com'
             : 'http://localhost:3000';
 
           // Generate dynamic vendor link with identifier

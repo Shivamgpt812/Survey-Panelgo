@@ -23,7 +23,7 @@ export function useSurveyTracker(surveyId: string) {
   } | null>(null);
   const [loading, setLoading] = useState(false);
 
-  const BACKEND_URL = "https://survey-panelgo.onrender.com";
+  const BACKEND_URL = "https://survey-panelgo-zuwq.onrender.com";
 
   const startTracking = async () => {
     console.log("=== START TRACKING DEBUG ===");

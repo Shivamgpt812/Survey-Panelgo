@@ -27,13 +27,13 @@ GOOGLE_CALLBACK_URL=http://localhost:5173/auth/callback
 For production deployment on Render.com:
 
 1. In Google Cloud Console, add your production URL to **Authorized JavaScript origins**:
-   - `https://survey-panelgo.onrender.com`
+   - `https://survey-panelgo-zuwq.onrender.com`
 
 2. In your Render.com dashboard, add these environment variables:
    ```
    GOOGLE_CLIENT_ID=your-google-client-id
    GOOGLE_CLIENT_SECRET=your-google-client-secret
-   GOOGLE_CALLBACK_URL=https://survey-panelgo.onrender.com/auth/callback
+   GOOGLE_CALLBACK_URL=https://survey-panelgo-zuwq.onrender.com/auth/callback
    ```
 
 3. Make sure your production MongoDB connection string is set correctly.

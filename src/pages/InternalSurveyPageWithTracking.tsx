@@ -17,7 +17,7 @@ const InternalSurveyPageWithTracking: React.FC = () => {
   const { addToast } = useToast();
   const { refreshUser } = useAuth();
 
-  const BACKEND_URL = "https://survey-panelgo.onrender.com";
+  const BACKEND_URL = "https://survey-panelgo-zuwq.onrender.com";
 
   const [survey, setSurvey] = useState<Survey | undefined>(undefined);
   const [loading, setLoading] = useState(true);

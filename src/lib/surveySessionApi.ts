@@ -2,7 +2,7 @@
 // This provides the frontend integration for the dynamic survey redirect tracking system
 
 const API_URL = import.meta.env.PROD
-  ? 'https://survey-panelgo.onrender.com'
+  ? 'https://survey-panelgo-zuwq.onrender.com'
   : 'http://localhost:3000';
 
 export interface VendorLinkResponse {
