@@ -161,6 +161,7 @@ const AdminPage: React.FC = () => {
   });
   const [selectedSurveyForVendor, setSelectedSurveyForVendor] = useState('');
   const [selectedVendorForLink, setSelectedVendorForLink] = useState('');
+  const [vendorLinkPid, setVendorLinkPid] = useState('');
   const [generatedLink, setGeneratedLink] = useState('');
 
   const handleLogout = () => {
@@ -406,7 +407,7 @@ const AdminPage: React.FC = () => {
       addToast('Please select both survey and vendor', 'error');
       return;
     }
-    const link = generateVendorLink(selectedSurveyForVendor, selectedVendorForLink);
+    const link = generateVendorLink(selectedSurveyForVendor, selectedVendorForLink, vendorLinkPid);
     setGeneratedLink(link);
     addToast('Link generated!', 'success');
   };
@@ -1875,7 +1876,7 @@ const AdminPage: React.FC = () => {
                   <Link className="w-5 h-5" />
                   Generate Vendor Link
                 </h2>
-                <div className="grid sm:grid-cols-2 gap-4 mb-4">
+                <div className="grid sm:grid-cols-3 gap-4 mb-4">
                   <div>
                     <label className="font-outfit font-semibold text-sm text-navy mb-2 block">Select Survey</label>
                     <select
@@ -1905,6 +1906,16 @@ const AdminPage: React.FC = () => {
                         </option>
                       ))}
                     </select>
+                  </div>
+                  <div>
+                    <label className="font-outfit font-semibold text-sm text-navy mb-2 block">PID (Optional)</label>
+                    <input
+                      type="text"
+                      value={vendorLinkPid}
+                      onChange={(e) => setVendorLinkPid(e.target.value)}
+                      placeholder="Auto-fetched if blank"
+                      className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy placeholder:text-navy/40 focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
+                    />
                   </div>
                 </div>
 

@@ -6,6 +6,7 @@ export interface ISurveySession {
   vendor_id: mongoose.Types.ObjectId;
   actual_user_id: string;
   survey_id?: string | null;
+  vendor_pid?: string | null;
   base_url: string;
   identifier_param_name: string;
   created_at: Date;
@@ -30,7 +31,11 @@ const surveySessionSchema = new mongoose.Schema(
     },
     survey_id: {
       type: String,
-      required: false // pid if available
+      required: false // survey ObjectId if available
+    },
+    vendor_pid: {
+      type: String,
+      required: false // optional vendor/project PID
     },
     base_url: {
       type: String,

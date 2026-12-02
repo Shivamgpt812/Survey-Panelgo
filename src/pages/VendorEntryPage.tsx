@@ -18,9 +18,11 @@ const VendorEntryPage: React.FC = () => {
     const surveyId = searchParams.get('survey');
     const vendorId = searchParams.get('vendor');
     const uid = searchParams.get('uid') || '';
+    const pid = searchParams.get('pid') || searchParams.get('prid') || searchParams.get('project_id') || '';
 
     const targetQuery = new URLSearchParams();
     if (vendorId) targetQuery.set('vendor', vendorId);
+    if (pid) targetQuery.set('pid', pid);
     if (uid) targetQuery.set('uid', uid);
     const targetPath = `/survey/${surveyId}/precheck${targetQuery.toString() ? `?${targetQuery.toString()}` : ''}`;
 

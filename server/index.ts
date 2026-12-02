@@ -1347,15 +1347,24 @@ app.get('/api/survey-tracking', requireAdmin, async (_req: any, res) => {
 });
 
 // ---------- Survey Session Register (Vendor Flow) ----------
+function isPlaceholderToken(val: string): boolean {
+  const v = val.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  return (
+    !v ||
+    /^(x{2,}\d*|\[.*|[\{%].*|###.*###|%%.*%%|your_?(?:user_?|project_?)?id|identifier|project_?id|auto_\d+)$/i.test(v)
+  );
+}
+
 app.post('/api/survey-session/register', async (req, res) => {
   try {
-    const { surveyId, vendorId, uid } = req.body;
+    const { surveyId, vendorId, uid, pid } = req.body;
     if (!uid || !vendorId) {
       return res.status(400).json({ error: 'uid and vendorId are required' });
     }
 
-    const cleanUid = String(uid).trim();
+    const cleanUid = String(uid).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
     const cleanVendorId = String(vendorId).trim();
+    const cleanPid = pid ? String(pid).replace(/[\u200B-\u200D\uFEFF]/g, '').trim() : '';
 
     // Verify vendor
     let vendor: any = null;
@@ -1378,21 +1387,26 @@ app.post('/api/survey-session/register', async (req, res) => {
     }
 
     // Upsert session in SurveySession collection
+    const updatePayload: Record<string, unknown> = {
+      identifier: cleanUid,
+      vendor_id: vendor._id,
+      actual_user_id: cleanUid,
+      survey_id: surveyId ? String(surveyId).trim() : null,
+      base_url: 'vendor_flow',
+      identifier_param_name: 'uid',
+      created_at: new Date(),
+    };
+    if (cleanPid && !isPlaceholderToken(cleanPid)) {
+      updatePayload.vendor_pid = cleanPid;
+    }
+
     const session = await SurveySession.findOneAndUpdate(
       { identifier: cleanUid },
-      {
-        identifier: cleanUid,
-        vendor_id: vendor._id,
-        actual_user_id: cleanUid,
-        survey_id: surveyId ? String(surveyId).trim() : null,
-        base_url: 'vendor_flow',
-        identifier_param_name: 'uid',
-        created_at: new Date()
-      },
+      updatePayload,
       { upsert: true, new: true, setDefaultsOnInsert: true }
     );
 
-    console.log(`✅ Registered vendor survey session: UID=${cleanUid}, Vendor=${vendor.name || vendor.vendor_name || vendor._id}`);
+    console.log(`✅ Registered vendor survey session: UID=${cleanUid}, Vendor=${vendor.name || vendor.vendor_name || vendor._id}, PID=${updatePayload.vendor_pid || 'auto'}`);
     res.json({ success: true, session });
   } catch (e) {
     console.error('Failed to register survey session:', e);
@@ -1639,37 +1653,108 @@ app.get('/api/redirect', async (req, res) => {
           finalVendorUrl = `https://${finalVendorUrl}`;
         }
 
+        // Resolve PID in priority order:
+        // 1. vendor_pid saved from entry vendor link
+        // 2. incoming pid from external survey redirect (if real, non-AUTO, non-placeholder)
+        // 3. survey document (pid, projectid/gid from external link, or survey_id)
+        let resolvedPid = '';
+        if (surveySession.vendor_pid && !isPlaceholderToken(String(surveySession.vendor_pid))) {
+          resolvedPid = String(surveySession.vendor_pid).trim();
+        } else if (pid && !isPlaceholderToken(String(pid))) {
+          resolvedPid = String(pid).trim();
+        } else if (surveySession.survey_id) {
+          const sidStr = String(surveySession.survey_id).trim();
+          if (mongoose.Types.ObjectId.isValid(sidStr)) {
+            try {
+              const linkedSurvey: any = await Survey.findById(sidStr).lean();
+              if (linkedSurvey) {
+                if (linkedSurvey.pid && !isPlaceholderToken(String(linkedSurvey.pid))) {
+                  resolvedPid = String(linkedSurvey.pid).trim();
+                } else if (linkedSurvey.link) {
+                  try {
+                    const extUrl = new URL(String(linkedSurvey.link).trim());
+                    const candidate =
+                      extUrl.searchParams.get('projectid') ||
+                      extUrl.searchParams.get('project_id') ||
+                      extUrl.searchParams.get('gid') ||
+                      extUrl.searchParams.get('pid') ||
+                      '';
+                    if (candidate && !isPlaceholderToken(candidate)) {
+                      resolvedPid = candidate.trim();
+                    }
+                  } catch {
+                    /* ignore invalid survey URL */
+                  }
+                }
+                if (!resolvedPid) {
+                  resolvedPid = sidStr;
+                }
+              }
+            } catch {
+              resolvedPid = sidStr;
+            }
+          } else if (!isPlaceholderToken(sidStr)) {
+            resolvedPid = sidStr;
+          }
+        }
+
         const uidVal = String(surveySession.actual_user_id || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-        const placeholderRegex = /\[#?(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)#?\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
 
-        const replaced = finalVendorUrl.replace(placeholderRegex, encodeURIComponent(uidVal));
-        const hadPlaceholder = replaced !== finalVendorUrl;
-        finalVendorUrl = replaced;
+        // Replace PID placeholders first (separate from UID placeholders)
+        const pidPlaceholderRegex = /\[#?(pid|prid|project_id|projectid)#?\]|\{(pid|prid|project_id|projectid)\}|###(PID|PRID|PROJECT_ID)###|%%(PID|PRID|PROJECT_ID)%%/gi;
+        const replacedPid = resolvedPid
+          ? finalVendorUrl.replace(pidPlaceholderRegex, encodeURIComponent(resolvedPid))
+          : finalVendorUrl;
+        const hadPidPlaceholder = replacedPid !== finalVendorUrl;
+        finalVendorUrl = replacedPid;
 
-        if (uidVal) {
-          try {
-            const parsed = new URL(finalVendorUrl);
-            const targetKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'respondent_id', 'subid'];
-            let found = false;
+        // Replace UID placeholders
+        const uidPlaceholderRegex = /\[#?(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|respondent_id|participant_id|value)#?\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|respondent_id|participant_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
+        const replacedUid = finalVendorUrl.replace(uidPlaceholderRegex, encodeURIComponent(uidVal));
+        const hadUidPlaceholder = replacedUid !== finalVendorUrl;
+        finalVendorUrl = replacedUid;
+
+        try {
+          const parsed = new URL(finalVendorUrl);
+
+          if (uidVal) {
+            const targetUidKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'respondent_id', 'subid'];
+            let foundUid = false;
             for (const [actualKey, rawCur] of Array.from(parsed.searchParams.entries())) {
-              if (targetKeys.includes(actualKey.toLowerCase())) {
-                found = true;
+              if (targetUidKeys.includes(actualKey.toLowerCase())) {
+                foundUid = true;
                 const cur = rawCur.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-                if (!cur || cur === uidVal || /^(\[.*|[\{%].*|###.*###|%%.*%%|x{2,}\d*)$/i.test(cur) || !hadPlaceholder) {
+                if (!cur || cur === uidVal || isPlaceholderToken(cur) || !hadUidPlaceholder) {
                   parsed.searchParams.set(actualKey, uidVal);
                 } else {
                   parsed.searchParams.set(actualKey, cur);
                 }
               }
             }
-            if (!found && !hadPlaceholder) {
+            if (!foundUid && !hadUidPlaceholder) {
               parsed.searchParams.set('uid', uidVal);
             }
-            finalVendorUrl = parsed.toString();
-          } catch {
-            if (!hadPlaceholder) {
-              finalVendorUrl = finalVendorUrl.replace(/\[identifier\]/gi, encodeURIComponent(uidVal));
+          }
+
+          if (resolvedPid) {
+            const targetPidKeys = ['pid', 'prid', 'project_id', 'projectid'];
+            for (const [actualKey, rawCur] of Array.from(parsed.searchParams.entries())) {
+              if (targetPidKeys.includes(actualKey.toLowerCase())) {
+                const cur = rawCur.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+                if (!cur || cur === resolvedPid || isPlaceholderToken(cur) || hadPidPlaceholder) {
+                  parsed.searchParams.set(actualKey, resolvedPid);
+                }
+              }
             }
+          }
+
+          finalVendorUrl = parsed.toString();
+        } catch {
+          if (!hadUidPlaceholder && uidVal) {
+            finalVendorUrl = finalVendorUrl.replace(/\[identifier\]/gi, encodeURIComponent(uidVal));
+          }
+          if (!hadPidPlaceholder && resolvedPid) {
+            finalVendorUrl = finalVendorUrl.replace(/PROJECT_ID/gi, encodeURIComponent(resolvedPid));
           }
         }
 
@@ -1677,12 +1762,13 @@ app.get('/api/redirect', async (req, res) => {
           statusCode,
           vendorId: vendor?._id || vendor?.id,
           actualUserId: uidVal,
+          resolvedPid: resolvedPid || 'none',
           finalRedirectUrl: finalVendorUrl,
           source: 'survey_session'
         });
 
         // Non-blocking log creation
-        const finalPid = pid ? String(pid) : "AUTO_" + Date.now();
+        const finalPid = resolvedPid || (pid ? String(pid) : "AUTO_" + Date.now());
         const statusMap: Record<string, string> = {
           "1": "Completed",
           "2": "Terminated",

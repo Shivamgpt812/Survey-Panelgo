@@ -6,7 +6,11 @@
  * 2. Pre-existing query parameters like ?uid=[identifier], ?uid=, ?user_id=, ?rid=, etc. ensuring no duplicate query parameters are created.
  * 3. Appending ?uid=<cleanUid> or &uid=<cleanUid> cleanly if no placeholder/param exists.
  */
-export function resolveExternalSurveyLink(rawLink: string, respondentUid?: string | null): string {
+export function resolveExternalSurveyLink(
+  rawLink: string,
+  respondentUid?: string | null,
+  projectPid?: string | null
+): string {
   if (!rawLink || typeof rawLink !== 'string') return '';
   let processed = rawLink.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   if (!processed.startsWith('/') && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(processed)) {
@@ -14,24 +18,42 @@ export function resolveExternalSurveyLink(rawLink: string, respondentUid?: strin
   }
 
   const cleanUid = (respondentUid || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-  if (!cleanUid) return processed;
+  const cleanPid = (projectPid || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  if (!cleanUid && !cleanPid) return processed;
 
   // Replace transaction_id placeholders if present
-  processed = processed.replace(/\[#?transaction_id#?\]|\{transaction_id\}/gi, encodeURIComponent(`${cleanUid}_${Date.now()}`));
+  if (cleanUid) {
+    processed = processed.replace(/\[#?transaction_id#?\]|\{transaction_id\}/gi, encodeURIComponent(`${cleanUid}_${Date.now()}`));
+  }
+
+  // When projectPid is explicitly provided (e.g. vendor redirect URL), resolve PID placeholders separately first
+  let hadPidPlaceholder = false;
+  if (cleanPid) {
+    const pidPlaceholderRegex = /\[#?(pid|prid|project_id|projectid)#?\]|\{(pid|prid|project_id|projectid)\}|###(PID|PRID|PROJECT_ID)###|%%(PID|PRID|PROJECT_ID)%%/gi;
+    const replacedPid = processed.replace(pidPlaceholderRegex, encodeURIComponent(cleanPid));
+    hadPidPlaceholder = replacedPid !== processed;
+    processed = replacedPid;
+  }
 
   // 1. Replace bracketed/template UID placeholders across the entire URL string (case-insensitive)
-  const placeholderRegex = /\[#?(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)#?\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
+  let hadPlaceholderMatch = false;
+  if (cleanUid) {
+    const placeholderRegex = cleanPid
+      ? /\[#?(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|respondent_id|participant_id|value)#?\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|respondent_id|participant_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi
+      : /\[#?(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)#?\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
 
-  const replaced = processed.replace(placeholderRegex, encodeURIComponent(cleanUid));
-  const hadPlaceholderMatch = replaced !== processed;
-  processed = replaced;
+    const replaced = processed.replace(placeholderRegex, encodeURIComponent(cleanUid));
+    hadPlaceholderMatch = replaced !== processed;
+    processed = replaced;
+  }
 
   const isPlaceholderValue = (val: string) => {
     const v = val.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
     return (
       !v ||
-      v === cleanUid ||
-      /^(x{2,}\d*|\[.*|[\{%].*|###.*###|%%.*%%|your_?(?:user_?)?id|identifier)$/i.test(v)
+      (cleanUid && v === cleanUid) ||
+      (cleanPid && v === cleanPid) ||
+      /^(x{2,}\d*|\[.*|[\{%].*|###.*###|%%.*%%|your_?(?:user_?|project_?)?id|identifier|project_?id)$/i.test(v)
     );
   };
 
@@ -45,32 +67,44 @@ export function resolveExternalSurveyLink(rawLink: string, respondentUid?: strin
     const targetParamKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'respondent_id', 'subid'];
 
     let foundExistingParam = false;
-    for (const [actualKey, rawVal] of Array.from(params.entries())) {
-      if (targetParamKeys.includes(actualKey.toLowerCase())) {
-        foundExistingParam = true;
-        const cleanVal = rawVal.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-        if (isPlaceholderValue(cleanVal) || !hadPlaceholderMatch) {
-          params.set(actualKey, cleanUid);
-        } else {
-          params.set(actualKey, cleanVal);
-        }
-      }
-    }
-
-    // Some survey providers (e.g. Worldwide Research) pass respondent ID via ?pid= (when project is ?gid=)
-    if (!foundExistingParam && !hadPlaceholderMatch) {
+    if (cleanUid) {
       for (const [actualKey, rawVal] of Array.from(params.entries())) {
-        if (actualKey.toLowerCase() === 'pid' && isPlaceholderValue(rawVal)) {
+        if (targetParamKeys.includes(actualKey.toLowerCase())) {
           foundExistingParam = true;
-          params.set(actualKey, cleanUid);
+          const cleanVal = rawVal.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+          if (isPlaceholderValue(cleanVal) || !hadPlaceholderMatch) {
+            params.set(actualKey, cleanUid);
+          } else {
+            params.set(actualKey, cleanVal);
+          }
         }
+      }
+
+      // Some survey providers (e.g. Worldwide Research) pass respondent ID via ?pid= (when project is ?gid=)
+      if (!cleanPid && !foundExistingParam && !hadPlaceholderMatch) {
+        for (const [actualKey, rawVal] of Array.from(params.entries())) {
+          if (actualKey.toLowerCase() === 'pid' && isPlaceholderValue(rawVal)) {
+            foundExistingParam = true;
+            params.set(actualKey, cleanUid);
+          }
+        }
+      }
+
+      if (!foundExistingParam && !hadPlaceholderMatch) {
+        params.set('uid', cleanUid);
       }
     }
 
-    // If no specific respondent parameter was found in query params and no placeholder was replaced,
-    // inject 'uid' as a query parameter
-    if (!foundExistingParam && !hadPlaceholderMatch) {
-      params.set('uid', cleanUid);
+    if (cleanPid) {
+      const targetPidKeys = ['pid', 'prid', 'project_id', 'projectid'];
+      for (const [actualKey, rawVal] of Array.from(params.entries())) {
+        if (targetPidKeys.includes(actualKey.toLowerCase())) {
+          const cleanVal = rawVal.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+          if (isPlaceholderValue(cleanVal) || hadPidPlaceholder) {
+            params.set(actualKey, cleanPid);
+          }
+        }
+      }
     }
 
     if (isAbsolute) {
@@ -80,7 +114,7 @@ export function resolveExternalSurveyLink(rawLink: string, respondentUid?: strin
     }
   } catch (err) {
     console.warn('URL parsing fallback in resolveExternalSurveyLink:', err);
-    if (!hadPlaceholderMatch) {
+    if (cleanUid && !hadPlaceholderMatch) {
       if (/[?&]uid=(?:\[[^\]]*\]|[^&]*)?/i.test(processed)) {
         processed = processed.replace(/([?&]uid=)(?:\[[^\]]*\]|[^&]*)?/i, `$1${encodeURIComponent(cleanUid)}`);
       } else {

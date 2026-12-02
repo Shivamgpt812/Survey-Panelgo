@@ -9,7 +9,7 @@ import { BrandLogo } from '@/components/brand/BrandLogo';
 import { useToast } from '@/hooks/useToast';
 import { getStoredToken, useAuth } from '@/hooks/useAuth';
 import { useSurveyTracker } from '@/components/SurveyTracker';
-import { getVendorSession, getVendorUid, storeVendorSession } from '@/lib/vendorSession';
+import { getVendorPid, getVendorSession, getVendorUid, storeVendorSession } from '@/lib/vendorSession';
 import { resolveExternalSurveyLink } from '@/lib/urlUtils';
 import confetti from 'canvas-confetti';
 
@@ -28,7 +28,17 @@ const InternalSurveyPage: React.FC = () => {
     searchParams.get('user') ||
     getVendorUid() ||
     ''
-  ).trim();
+  ).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+  const vendorPid = (
+    searchParams.get('pid') ||
+    searchParams.get('PID') ||
+    searchParams.get('prid') ||
+    searchParams.get('project_id') ||
+    searchParams.get('projectid') ||
+    searchParams.get('vendor_pid') ||
+    getVendorPid() ||
+    ''
+  ).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   const { addToast } = useToast();
   const { refreshUser } = useAuth();
 
@@ -51,7 +61,7 @@ const InternalSurveyPage: React.FC = () => {
 
   useEffect(() => {
     if (!vendorId) return;
-    storeVendorSession(vendorId, vendorUid);
+    storeVendorSession(vendorId, vendorUid, vendorPid);
     void apiGet<{ vendors: Vendor[] }>('/api/vendors')
       .then(({ vendors }) => {
         const found = vendors.find((v) => v.id === vendorId);
@@ -64,9 +74,10 @@ const InternalSurveyPage: React.FC = () => {
         surveyId,
         vendorId,
         uid: vendorUid,
+        pid: vendorPid || undefined,
       }).catch(() => {});
     }
-  }, [vendorId, vendorUid, surveyId]);
+  }, [vendorId, vendorUid, vendorPid, surveyId]);
 
   useEffect(() => {
     if (!surveyId) {
@@ -216,9 +227,10 @@ const InternalSurveyPage: React.FC = () => {
 
   const redirectToVendor = (statusCode: 1 | 2 | 3) => {
     if (!vendorId) return;
+    const projectPid = vendorPid || survey?.id || surveyId || '';
     if (vendorUid) {
       const params = new URLSearchParams({
-        pid: survey?.id || surveyId || '',
+        pid: projectPid,
         uid: vendorUid,
         vendorId,
         status: String(statusCode),
@@ -233,11 +245,11 @@ const InternalSurveyPage: React.FC = () => {
         ? vendor?.redirectLinks?.quotaFull
         : vendor?.redirectLinks?.terminate;
     if (rawTarget) {
-      window.location.replace(resolveExternalSurveyLink(rawTarget, vendorUid));
+      window.location.replace(resolveExternalSurveyLink(rawTarget, vendorUid, projectPid));
       return;
     }
     const params = new URLSearchParams({
-      pid: survey?.id || surveyId || '',
+      pid: projectPid,
       vendorId,
       status: String(statusCode),
     });
@@ -312,6 +324,7 @@ const InternalSurveyPage: React.FC = () => {
             surveyId,
             vendorId,
             uid: vendorUid,
+            pid: vendorPid || undefined,
           }).catch(() => {});
         }
 

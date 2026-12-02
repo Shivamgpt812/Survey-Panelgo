@@ -15,7 +15,7 @@ import { DecorativeBlob, DotGrid, IconCircle } from '@/components/decorations';
 import type { Survey, User, Vendor } from '@/types';
 import { validatePreScreener, type PreScreenerAnswer } from '@/lib/preScreenerValidation';
 import { apiGet, apiPost, API_BASE_URL } from '@/lib/api';
-import { clearVendorSession, getVendorSession, storeVendorSession } from '@/lib/vendorSession';
+import { clearVendorSession, getVendorPid, getVendorSession, storeVendorSession } from '@/lib/vendorSession';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 import { useToast } from '@/hooks/useToast';
 import { getStoredToken, useAuth } from '@/hooks/useAuth';
@@ -57,15 +57,40 @@ const PreScreenerPage: React.FC = () => {
   
   console.log('PreScreenerPage loaded - UID:', uid);
 
-  // Check for vendor from URL or active vendor session
+  // Check for vendor & optional PID from URL or active vendor session
   const paramVendorId = searchParams.get('vendor') || searchParams.get('vendorId');
   const storedVendorId = getVendorSession();
   const effectiveVendorId = paramVendorId || storedVendorId;
+  const vendorPid = (
+    searchParams.get('pid') ||
+    searchParams.get('PID') ||
+    searchParams.get('prid') ||
+    searchParams.get('project_id') ||
+    searchParams.get('projectid') ||
+    searchParams.get('vendor_pid') ||
+    getVendorPid() ||
+    ''
+  ).replace(/[\u200B-\u200D\uFEFF]/g, '').trim() || null;
 
   const [vendorId, setVendorId] = useState<string | null>(effectiveVendorId || null);
   const [vendor, setVendor] = useState<Vendor | undefined>(undefined);
   const [vendorReady, setVendorReady] = useState(!effectiveVendorId);
   const sessionRegPromiseRef = useRef<Promise<void> | null>(null);
+
+  const getEffectiveProjectPid = () => {
+    if (vendorPid) return vendorPid;
+    if ((survey as any)?.pid) return String((survey as any).pid);
+    if (survey?.link) {
+      try {
+        const u = new URL(survey.link.trim());
+        const p = u.searchParams.get('projectid') || u.searchParams.get('project_id') || u.searchParams.get('gid') || u.searchParams.get('pid');
+        if (p && !/^(x{2,}|\[.*|\{.*)$/i.test(p.trim())) return p.trim();
+      } catch {
+        /* ignore */
+      }
+    }
+    return survey?.id || surveyId || '';
+  };
 
   const [answers, setAnswers] = useState<PreScreenerAnswer[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
@@ -101,6 +126,7 @@ const PreScreenerPage: React.FC = () => {
         surveyId,
         vendorId: effectiveVendorId,
         uid: effectiveUid,
+        pid: vendorPid || undefined,
       }).catch((e) => console.warn('Survey session registration error:', e));
     }
   };
@@ -125,7 +151,7 @@ const PreScreenerPage: React.FC = () => {
     }
 
     setVendorId(effectiveVendorId);
-    storeVendorSession(effectiveVendorId, uid);
+    storeVendorSession(effectiveVendorId, uid, vendorPid);
     setVendorReady(false);
 
     const initVendor = async () => {
@@ -146,6 +172,7 @@ const PreScreenerPage: React.FC = () => {
               surveyId,
               vendorId: effectiveVendorId,
               uid,
+              pid: vendorPid || undefined,
             }).catch((e) => console.warn('Survey session registration error:', e))
           );
         }
@@ -162,7 +189,7 @@ const PreScreenerPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [effectiveVendorId, uid, surveyId]);
+  }, [effectiveVendorId, uid, vendorPid, surveyId]);
 
   // Start tracking for non-vendor users when survey loads
   useEffect(() => {
@@ -195,6 +222,7 @@ const PreScreenerPage: React.FC = () => {
         if (vendorId) {
           const params = new URLSearchParams({ vendorId });
           if (effectiveUid) params.set('uid', effectiveUid);
+          if (vendorPid) params.set('pid', vendorPid);
           navigate(`/survey/${survey.id}/take?${params.toString()}`, { replace: true });
         } else {
           navigate(`/survey/${survey.id}/take`, { replace: true });
@@ -226,14 +254,14 @@ const PreScreenerPage: React.FC = () => {
       }
 
       if (vendorId && vendor?.redirectLinks?.complete) {
-        window.location.href = resolveExternalSurveyLink(vendor.redirectLinks.complete, effectiveUid);
+        window.location.href = resolveExternalSurveyLink(vendor.redirectLinks.complete, effectiveUid, getEffectiveProjectPid());
         return;
       }
 
       navigateToDashboard();
     };
     void run();
-  }, [survey, loadingSurvey, vendorReady, vendorId, vendor, navigate, user?.id, uid]);
+  }, [survey, loadingSurvey, vendorReady, vendorId, vendor, navigate, user?.id, uid, vendorPid]);
 
   // Auto-redirect for failed attempts
   useEffect(() => {
@@ -241,11 +269,12 @@ const PreScreenerPage: React.FC = () => {
       const effectiveUid = uid || (user?.id ? String(user.id) : '');
       const timer = setTimeout(async () => {
         await ensureSessionRegistered();
+        const projectPid = getEffectiveProjectPid();
         if (vendor?.redirectLinks?.terminate) {
-          // Redirect to vendor terminate URL with UID resolved
-          window.location.href = resolveExternalSurveyLink(vendor.redirectLinks.terminate, effectiveUid);
+          // Redirect to vendor terminate URL with UID and PID resolved
+          window.location.href = resolveExternalSurveyLink(vendor.redirectLinks.terminate, effectiveUid, projectPid);
         } else if (vendorId) {
-          window.location.href = `${API_BASE_URL}/api/redirect?pid=${encodeURIComponent(survey?.id || surveyId || '')}&uid=${encodeURIComponent(effectiveUid)}&vendorId=${encodeURIComponent(vendorId)}&status=2`;
+          window.location.href = `${API_BASE_URL}/api/redirect?pid=${encodeURIComponent(projectPid)}&uid=${encodeURIComponent(effectiveUid)}&vendorId=${encodeURIComponent(vendorId)}&status=2`;
         } else if (trackingData) {
           // For non-vendor users, use tracking to redirect to result page
           completeTracking('terminated').catch(() => {
@@ -257,7 +286,7 @@ const PreScreenerPage: React.FC = () => {
       }, 3000); // Auto-redirect after 3 seconds
       return () => clearTimeout(timer);
     }
-  }, [result, vendor, vendorId, survey?.id, surveyId, trackingData, completeTracking, navigate, uid, user?.id]);
+  }, [result, vendor, vendorId, survey?.id, surveyId, trackingData, completeTracking, navigate, uid, user?.id, vendorPid]);
 
   if (loadingSurvey) {
     return (
@@ -466,6 +495,7 @@ const PreScreenerPage: React.FC = () => {
         // Do NOT mark response as 'complete' before they finish answering the survey questions
         const params = new URLSearchParams({ vendorId });
         if (effectiveUid) params.set('uid', effectiveUid);
+        if (vendorPid) params.set('pid', vendorPid);
         console.log('Vendor internal survey - navigating to internal survey:', `/survey/${survey!.id}/take?${params.toString()}`);
         navigate(`/survey/${survey!.id}/take?${params.toString()}`);
         return;
@@ -486,7 +516,7 @@ const PreScreenerPage: React.FC = () => {
           console.log('Redirecting vendor respondent to external survey with uid:', externalLink);
           window.location.href = externalLink;
         } else if (vendor?.redirectLinks?.complete) {
-          const completeUrl = resolveExternalSurveyLink(vendor.redirectLinks.complete, effectiveUid);
+          const completeUrl = resolveExternalSurveyLink(vendor.redirectLinks.complete, effectiveUid, getEffectiveProjectPid());
           console.log('Vendor survey has no external link - redirecting to vendor complete URL:', completeUrl);
           window.location.href = completeUrl;
         } else {
@@ -526,10 +556,11 @@ const PreScreenerPage: React.FC = () => {
   const handleVendorTerminateRedirect = async () => {
     const effectiveUid = uid || (user?.id ? String(user.id) : '');
     await ensureSessionRegistered();
+    const projectPid = getEffectiveProjectPid();
     if (vendor?.redirectLinks?.terminate) {
-      window.location.href = resolveExternalSurveyLink(vendor.redirectLinks.terminate, effectiveUid);
+      window.location.href = resolveExternalSurveyLink(vendor.redirectLinks.terminate, effectiveUid, projectPid);
     } else if (vendorId) {
-      window.location.href = `${API_BASE_URL}/api/redirect?pid=${encodeURIComponent(survey?.id || surveyId || '')}&uid=${encodeURIComponent(effectiveUid)}&vendorId=${encodeURIComponent(vendorId)}&status=2`;
+      window.location.href = `${API_BASE_URL}/api/redirect?pid=${encodeURIComponent(projectPid)}&uid=${encodeURIComponent(effectiveUid)}&vendorId=${encodeURIComponent(vendorId)}&status=2`;
     } else {
       navigateToDashboard();
     }
