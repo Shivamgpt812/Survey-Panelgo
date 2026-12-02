@@ -372,13 +372,18 @@ app.post('/api/panel-auth/login', async (req, res) => {
       return;
     }
 
-    // STRICT PANEL MATCHING (Accounts must match the specific panel portal, unless Admin)
+    if (user.isActive === false) {
+      res.status(403).json({ error: 'Account is deactivated. Please contact the administrator.' });
+      return;
+    }
+
+    // STRICT PANEL MATCHING (Accounts must match the specific panel portal, unless Admin or Sub-Admin)
     const validPanels = ['b2b', 'b2c', 'patients-carers', 'healthcare-professionals'];
     const requestedPanel = panelType?.toLowerCase().trim();
     const userPanel = user.panelType?.toLowerCase().trim();
 
-    if (user.role === 'admin') {
-      // Admins are unrestricted and can log in from ANY panel login or portal!
+    if (user.role === 'admin' || user.role === 'subadmin') {
+      // Admins & Sub-Admins can log in from ANY portal and are routed to their dashboard!
     } else if (userPanel && validPanels.includes(userPanel)) {
       if (requestedPanel && userPanel !== requestedPanel) {
         const userPanelName = panelDisplayNames[userPanel] || userPanel.toUpperCase();
