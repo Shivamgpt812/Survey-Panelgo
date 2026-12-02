@@ -7,6 +7,7 @@ const vendorSchema = new mongoose.Schema(
       complete: { type: String, required: true },
       terminate: { type: String, required: true },
       quotaFull: { type: String, required: true },
+      securityTerminated: { type: String, default: '' },
     },
     completedSurveys: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Survey' }],
     totalCompletions: { type: Number, default: 0 },

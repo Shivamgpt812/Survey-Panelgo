@@ -225,7 +225,7 @@ const InternalSurveyPage: React.FC = () => {
     }
   };
 
-  const redirectToVendor = (statusCode: 1 | 2 | 3) => {
+  const redirectToVendor = (statusCode: 1 | 2 | 3 | 4) => {
     if (!vendorId) return;
     const projectPid = vendorPid || survey?.id || surveyId || '';
     if (vendorUid) {
@@ -243,6 +243,8 @@ const InternalSurveyPage: React.FC = () => {
         ? vendor?.redirectLinks?.complete
         : statusCode === 3
         ? vendor?.redirectLinks?.quotaFull
+        : statusCode === 4
+        ? vendor?.redirectLinks?.securityTerminated || vendor?.redirectLinks?.terminate
         : vendor?.redirectLinks?.terminate;
     if (rawTarget) {
       window.location.replace(resolveExternalSurveyLink(rawTarget, vendorUid, projectPid));

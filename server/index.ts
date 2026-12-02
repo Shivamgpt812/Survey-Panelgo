@@ -833,13 +833,26 @@ app.post('/api/vendors', requireAdmin, async (req: AuthedRequest, res) => {
   try {
     const { name, redirectLinks } = req.body as {
       name?: string;
-      redirectLinks?: { complete: string; terminate: string; quotaFull: string };
+      redirectLinks?: {
+        complete: string;
+        terminate: string;
+        quotaFull: string;
+        securityTerminated?: string;
+      };
     };
     if (!name?.trim() || !redirectLinks?.complete || !redirectLinks?.terminate || !redirectLinks?.quotaFull) {
       res.status(400).json({ error: 'Invalid vendor payload' });
       return;
     }
-    const v = await Vendor.create({ name: name.trim(), redirectLinks });
+    const v = await Vendor.create({
+      name: name.trim(),
+      redirectLinks: {
+        complete: redirectLinks.complete.trim(),
+        terminate: redirectLinks.terminate.trim(),
+        quotaFull: redirectLinks.quotaFull.trim(),
+        securityTerminated: (redirectLinks.securityTerminated || '').trim(),
+      },
+    });
     await ActivityLog.create({
       message: `Vendor added: ${v.name}`,
       type: 'info',
@@ -1631,6 +1644,7 @@ app.get('/api/redirect', async (req, res) => {
       console.log("   - Has Complete URL:", !!(vendor?.complete_url || vendor?.redirectLinks?.complete));
       console.log("   - Has Terminate URL:", !!(vendor?.terminate_url || vendor?.redirectLinks?.terminate));
       console.log("   - Has Quota URL:", !!(vendor?.quota_full_url || vendor?.redirectLinks?.quotaFull));
+      console.log("   - Has Security Terminated URL:", !!(vendor?.security_terminated_url || vendor?.redirectLinks?.securityTerminated));
 
       let vendorUrl = "";
       if (statusCode === 1) {
@@ -1643,8 +1657,13 @@ app.get('/api/redirect', async (req, res) => {
         vendorUrl = vendor.quota_full_url || vendor.redirectLinks?.quotaFull || "";
         console.log(`🎯 Status 3 (Quota Full): URL = ${vendorUrl || "NOT FOUND"}`);
       } else if (statusCode === 4) {
-        vendorUrl = vendor.terminate_url || vendor.redirectLinks?.terminate || "";
-        console.log(`🎯 Status 4 (Security): URL = ${vendorUrl || "NOT FOUND"}`);
+        vendorUrl =
+          vendor.security_terminated_url ||
+          vendor.redirectLinks?.securityTerminated ||
+          vendor.terminate_url ||
+          vendor.redirectLinks?.terminate ||
+          "";
+        console.log(`🎯 Status 4 (Security Terminated): URL = ${vendorUrl || "NOT FOUND"}`);
       }
 
       if (vendorUrl) {

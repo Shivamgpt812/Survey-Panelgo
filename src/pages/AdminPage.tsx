@@ -31,6 +31,7 @@ import {
   ClipboardList,
   Menu,
   LayoutDashboard,
+  ShieldAlert,
 } from 'lucide-react';
 import { PlayfulButton, PlayfulCard, PlayfulBadge } from '@/components/ui/playful';
 import { DecorativeBlob, DotGrid, IconCircle } from '@/components/decorations';
@@ -158,6 +159,7 @@ const AdminPage: React.FC = () => {
     completeUrl: '',
     terminateUrl: '',
     quotaUrl: '',
+    securityTerminatedUrl: '',
   });
   const [selectedSurveyForVendor, setSelectedSurveyForVendor] = useState('');
   const [selectedVendorForLink, setSelectedVendorForLink] = useState('');
@@ -374,6 +376,7 @@ const AdminPage: React.FC = () => {
             complete: vendorForm.completeUrl,
             terminate: vendorForm.terminateUrl,
             quotaFull: vendorForm.quotaUrl,
+            securityTerminated: vendorForm.securityTerminatedUrl,
           },
         },
         token
@@ -384,6 +387,7 @@ const AdminPage: React.FC = () => {
         completeUrl: '',
         terminateUrl: '',
         quotaUrl: '',
+        securityTerminatedUrl: '',
       });
       addToast('🎉 Vendor added successfully!', 'success');
     } catch (err) {
@@ -1956,7 +1960,7 @@ const AdminPage: React.FC = () => {
                       required
                     />
                   </div>
-                  <div className="grid sm:grid-cols-3 gap-4">
+                  <div className="grid sm:grid-cols-2 gap-4">
                     <div>
                       <label className="font-outfit font-semibold text-sm text-navy mb-2 block">Complete URL *</label>
                       <input
@@ -1985,6 +1989,17 @@ const AdminPage: React.FC = () => {
                         type="url"
                         value={vendorForm.quotaUrl}
                         onChange={(e) => setVendorForm({ ...vendorForm, quotaUrl: e.target.value })}
+                        placeholder="https://..."
+                        className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy placeholder:text-navy/50 focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="font-outfit font-semibold text-sm text-navy mb-2 block">Security Terminated URL *</label>
+                      <input
+                        type="url"
+                        value={vendorForm.securityTerminatedUrl}
+                        onChange={(e) => setVendorForm({ ...vendorForm, securityTerminatedUrl: e.target.value })}
                         placeholder="https://..."
                         className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy placeholder:text-navy/50 focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
                         required
@@ -2042,6 +2057,15 @@ const AdminPage: React.FC = () => {
                             </div>
                             <span className="font-mono text-xs text-navy break-all">{vendor.redirectLinks.quotaFull}</span>
                           </div>
+                          {vendor.redirectLinks.securityTerminated && (
+                            <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-2 text-sm">
+                              <div className="flex items-center gap-2 shrink-0">
+                                <ShieldAlert className="w-4 h-4 text-gray-600" />
+                                <span className="font-jakarta text-navy-light">Security Terminated:</span>
+                              </div>
+                              <span className="font-mono text-xs text-navy break-all">{vendor.redirectLinks.securityTerminated}</span>
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex gap-4 pt-3 border-t border-navy/10">

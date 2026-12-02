@@ -98,6 +98,7 @@ export interface Vendor {
     complete: string;
     terminate: string;
     quotaFull: string;
+    securityTerminated?: string;
   };
 }
 
