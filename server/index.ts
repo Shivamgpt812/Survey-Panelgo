@@ -32,15 +32,24 @@ import { OAuth2Client } from 'google-auth-library';
 const app = express();
 const allowedOrigins = [
   'http://localhost:5173',
+  'http://localhost:4173',
   'https://surveypanelgo.com',
   'https://www.surveypanelgo.com'
 ];
 app.use(cors({
-  origin: [
-    'http://localhost:5173',
-    'https://surveypanelgo.com',
-    'https://www.surveypanelgo.com'
-  ],
+  origin(origin, callback) {
+    if (!origin) return callback(null, true);
+    if (
+      allowedOrigins.includes(origin) ||
+      /^https?:\/\/localhost(:\d+)?$/i.test(origin) ||
+      /^https:\/\/([a-z0-9-]+\.)*surveypanelgo\.com$/i.test(origin) ||
+      /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin) ||
+      /^https:\/\/[a-z0-9-]+\.onrender\.com$/i.test(origin)
+    ) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
   credentials: true
 }));
 app.use(express.json({ limit: '2mb' }));
@@ -1392,16 +1401,50 @@ app.post('/api/survey-session/register', async (req, res) => {
 });
 
 // ---------- Survey Redirect Tracking ----------
+function getQueryParamInsensitive(query: Record<string, unknown>, keys: string[]): string {
+  const lowerMap = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(query)) {
+    lowerMap.set(k.toLowerCase(), v);
+  }
+  for (const key of keys) {
+    const val = lowerMap.get(key.toLowerCase());
+    if (val !== undefined && val !== null && String(val).trim() !== '') {
+      return String(val).trim();
+    }
+  }
+  return '';
+}
+
+function normalizeStatusCode(rawStatus: string): number {
+  if (!rawStatus) return 1;
+  const n = Number(rawStatus);
+  if (!Number.isNaN(n) && [1, 2, 3, 4].includes(n)) return n;
+  const s = rawStatus.toLowerCase().trim();
+  if (['complete', 'completed', 'success', '1'].includes(s)) return 1;
+  if (['terminate', 'terminated', 'screenout', 'fail', '2'].includes(s)) return 2;
+  if (['quota', 'quotafull', 'quota_full', 'quota-full', 'overquota', '3'].includes(s)) return 3;
+  if (['security', 'security_terminated', 'security-block', 'fraud', '4'].includes(s)) return 4;
+  return 1;
+}
+
 app.get('/api/redirect', async (req, res) => {
   try {
-    // 🔥 STEP 1: IDENTIFY PARAMS - Handle pid, uid, user_id, user, status
-    const { pid, uid, user_id, user, status } = req.query;
-    const effectiveUid = String(uid || user_id || user || '').trim();
+    // 🔥 STEP 1: IDENTIFY PARAMS - Handle pid, uid, user_id, rid, status, vendorId (case-insensitive)
+    const q = req.query as Record<string, unknown>;
+    const pid = getQueryParamInsensitive(q, ['pid', 'projectid', 'project_id', 'surveyid', 'survey_id']);
+    const effectiveUid = getQueryParamInsensitive(q, [
+      'uid', 'user_id', 'userid', 'rid', 'respid', 'user',
+      'participant_id', 'respondent_id', 'click_id', 'clickid', 'subid'
+    ]);
+    const rawStatus = getQueryParamInsensitive(q, ['status', 's', 'result']);
+    const explicitVendorId = getQueryParamInsensitive(q, ['vendorId', 'vendor_id', 'vendor']);
+    const status = rawStatus;
 
     console.log("🔥 /api/redirect HIT ==========================================");
     console.log("   PID:", pid);
     console.log("   UID:", effectiveUid);
     console.log("   Status:", status);
+    console.log("   VendorID:", explicitVendorId || 'none');
     console.log("   Request URL:", req.url);
     console.log("================================================================");
 
@@ -1419,7 +1462,7 @@ app.get('/api/redirect', async (req, res) => {
       });
     }
 
-    // 🔥 STEP 2: LOOKUP SESSION - Find session by uid
+    // 🔥 STEP 2: LOOKUP SESSION - Find session by uid (with fallback to Response and explicit vendorId)
     let surveySession: any = null;
     let vendor: any = null;
 
@@ -1429,6 +1472,13 @@ app.get('/api/redirect', async (req, res) => {
         surveySession = await SurveySession.findOne({ identifier: effectiveUid })
           .populate('vendor_id')
           .exec();
+
+        if (!surveySession) {
+          const escapedUid = effectiveUid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          surveySession = await SurveySession.findOne({ identifier: new RegExp(`^${escapedUid}$`, 'i') })
+            .populate('vendor_id')
+            .exec();
+        }
 
         if (surveySession) {
           console.log("✅ STEP 2: Survey session FOUND");
@@ -1441,17 +1491,23 @@ app.get('/api/redirect', async (req, res) => {
           vendor = surveySession.vendor_id;
 
           if (!vendor || (!vendor.complete_url && !vendor.redirectLinks?.complete)) {
-            console.log("⚠️ Vendor not populated or missing URLs, trying VendorLite lookup...");
-            try {
-              const { default: VendorLite } = await import('./vendor-lite/vendorModel.js');
-              const vendorLite = await VendorLite.findById(surveySession.vendor_id);
-              if (vendorLite) {
-                console.log("✅ Found vendor in VendorLite collection");
-                vendor = vendorLite;
+            console.log("⚠️ Vendor not populated or missing URLs, trying Vendor / VendorLite lookup...");
+            const vid = vendor?._id || surveySession.vendor_id;
+            if (vid && mongoose.Types.ObjectId.isValid(String(vid))) {
+              vendor = await Vendor.findById(vid);
+            }
+            if (!vendor || (!vendor.complete_url && !vendor.redirectLinks?.complete)) {
+              try {
+                const { default: VendorLite } = await import('./vendor-lite/vendorModel.js');
+                const vendorLite = await VendorLite.findById(vid);
+                if (vendorLite) {
+                  console.log("✅ Found vendor in VendorLite collection");
+                  vendor = vendorLite;
+                }
+              } catch (vendorLookupError) {
+                const error = vendorLookupError as Error;
+                console.error("❌ Error looking up VendorLite:", error.message);
               }
-            } catch (vendorLookupError) {
-              const error = vendorLookupError as Error;
-              console.error("❌ Error looking up VendorLite:", error.message);
             }
           }
         } else {
@@ -1486,9 +1542,29 @@ app.get('/api/redirect', async (req, res) => {
       console.log("⚠️ STEP 2: No uid provided");
     }
 
-    // If survey session found, handle vendor redirect
+    // Fallback: explicit vendorId query parameter if provided (e.g., from internal vendor survey flow)
+    if (!vendor && explicitVendorId && mongoose.Types.ObjectId.isValid(explicitVendorId)) {
+      try {
+        vendor = await Vendor.findById(explicitVendorId);
+        if (!vendor) {
+          const { default: VendorLite } = await import('./vendor-lite/vendorModel.js').catch(() => ({ default: null }));
+          if (VendorLite) vendor = await VendorLite.findById(explicitVendorId);
+        }
+        if (vendor) {
+          surveySession = {
+            actual_user_id: effectiveUid || '',
+            vendor_id: vendor._id,
+            identifier: effectiveUid || ''
+          };
+        }
+      } catch (err) {
+        console.error("❌ Error looking up explicit vendorId:", err);
+      }
+    }
+
+    // If survey session / vendor found, handle vendor redirect
     if (surveySession && vendor) {
-      const statusCode = Number(status) || 1;
+      const statusCode = normalizeStatusCode(status);
 
       console.log("📋 STEP 3: Vendor data loaded");
       console.log("   - Vendor ID:", vendor?._id || vendor?.id);
@@ -1513,43 +1589,48 @@ app.get('/api/redirect', async (req, res) => {
 
       if (vendorUrl) {
         let finalVendorUrl = vendorUrl.trim();
-        const placeholderRegex = /\[(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
-        
-        let hadPlaceholder = false;
-        if (placeholderRegex.test(finalVendorUrl)) {
-          hadPlaceholder = true;
-          finalVendorUrl = finalVendorUrl.replace(placeholderRegex, encodeURIComponent(String(surveySession.actual_user_id)));
+        if (!/^https?:\/\//i.test(finalVendorUrl)) {
+          finalVendorUrl = `https://${finalVendorUrl}`;
         }
 
-        try {
-          const parsed = new URL(finalVendorUrl);
-          const targetKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user'];
-          let found = false;
-          for (const k of targetKeys) {
-            if (parsed.searchParams.has(k)) {
-              found = true;
-              const cur = parsed.searchParams.get(k) || '';
-              if (!cur || cur === String(surveySession.actual_user_id) || /^(\[.*\]|\{.*\}|###.*###|%%.*%%|XXXXX?)$/i.test(cur) || !hadPlaceholder) {
-                parsed.searchParams.set(k, String(surveySession.actual_user_id));
-              } else {
-                parsed.searchParams.set(k, cur);
+        const uidVal = String(surveySession.actual_user_id || '').trim();
+        const placeholderRegex = /\[(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
+
+        const replaced = finalVendorUrl.replace(placeholderRegex, encodeURIComponent(uidVal));
+        const hadPlaceholder = replaced !== finalVendorUrl;
+        finalVendorUrl = replaced;
+
+        if (uidVal) {
+          try {
+            const parsed = new URL(finalVendorUrl);
+            const targetKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'subid'];
+            let found = false;
+            for (const k of targetKeys) {
+              if (parsed.searchParams.has(k)) {
+                found = true;
+                const cur = parsed.searchParams.get(k) || '';
+                if (!cur || cur === uidVal || /^(\[.*\]|\{.*\}|###.*###|%%.*%%|XXXXX?)$/i.test(cur) || !hadPlaceholder) {
+                  parsed.searchParams.set(k, uidVal);
+                } else {
+                  parsed.searchParams.set(k, cur);
+                }
               }
             }
-          }
-          if (!found && !hadPlaceholder) {
-            parsed.searchParams.set('uid', String(surveySession.actual_user_id));
-          }
-          finalVendorUrl = parsed.toString();
-        } catch {
-          if (!hadPlaceholder) {
-            finalVendorUrl = finalVendorUrl.replace(/\[identifier\]/gi, String(surveySession.actual_user_id));
+            if (!found && !hadPlaceholder) {
+              parsed.searchParams.set('uid', uidVal);
+            }
+            finalVendorUrl = parsed.toString();
+          } catch {
+            if (!hadPlaceholder) {
+              finalVendorUrl = finalVendorUrl.replace(/\[identifier\]/gi, encodeURIComponent(uidVal));
+            }
           }
         }
 
         console.log("🚀 Vendor redirect from session:", {
           statusCode,
           vendorId: vendor?._id || vendor?.id,
-          actualUserId: surveySession.actual_user_id,
+          actualUserId: uidVal,
           finalRedirectUrl: finalVendorUrl,
           source: 'survey_session'
         });
@@ -1564,7 +1645,7 @@ app.get('/api/redirect', async (req, res) => {
         };
         SurveyRedirectLogs.create({
           pid: finalPid,
-          uid: String(surveySession.actual_user_id),
+          uid: uidVal || 'anonymous',
           status: statusCode,
           statusText: statusMap[String(statusCode)] || "Unknown",
           ipAddress: req.ip || req.socket.remoteAddress || "0.0.0.0",
@@ -1604,7 +1685,7 @@ app.get('/api/redirect', async (req, res) => {
     }
 
     const finalPid = pid ? String(pid) : "AUTO_" + Date.now();
-    const statusCode = Number(status) || 1;
+    const statusCode = normalizeStatusCode(status);
     const statusMap: Record<string, string> = {
       "1": "Completed",
       "2": "Terminated",

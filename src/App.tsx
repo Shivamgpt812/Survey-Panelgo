@@ -1,7 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@/hooks/useAuth';
 import { ToastProvider } from '@/hooks/useToast';
-import { AdminRoute, UserRoute, PanelRoute } from '@/components/auth/ProtectedRoute';
+import { AdminRoute, UserRoute, PanelRoute, VendorOrUserRoute } from '@/components/auth/ProtectedRoute';
 import { LandingPage, AuthPage, DashboardPage, SurveyPage, RewardsPage, InternalSurveyPage, ServicesPage, ServiceDetailPage, BlogPage, AboutPage, BlogDetailPage, CountryDetailPage, CountryHeroSection, SuccessPage, TerminatedPage, QuotaFullPage, SecurityBlockPage, B2BPanelPage, B2CPanelPage, PatientsCarersPage, HealthcareProfessionalsPage, PanelAuthPage, PanelDashboardPage } from '@/pages';
 import SurveyResultCard from '@/components/SurveyResultCard';
 import SurveySuccess from '@/pages/SurveySuccess';
@@ -118,9 +118,9 @@ function AppContent() {
         <Route
           path="/survey/:surveyId/take"
           element={
-            <UserRoute>
+            <VendorOrUserRoute>
               <InternalSurveyPage />
-            </UserRoute>
+            </VendorOrUserRoute>
           }
         />
 

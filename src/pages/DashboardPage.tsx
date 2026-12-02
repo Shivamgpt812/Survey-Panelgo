@@ -22,6 +22,7 @@ import { apiGet } from '@/lib/api';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 import { useAuth, getStoredToken } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
+import { clearVendorSession } from '@/lib/vendorSession';
 
 const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
@@ -364,7 +365,10 @@ const DashboardPage: React.FC = () => {
                         variant={isCompleted ? 'secondary' : 'primary'}
                         size="sm"
                         className="w-full"
-                        onClick={() => navigate(`/survey/${survey.id}/precheck`)}
+                        onClick={() => {
+                          clearVendorSession();
+                          navigate(`/survey/${survey.id}/precheck`);
+                        }}
                         disabled={isCompleted}
                       >
                         {isCompleted ? 'Completed' : 'Start Survey'}

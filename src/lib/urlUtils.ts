@@ -8,19 +8,20 @@
  */
 export function resolveExternalSurveyLink(rawLink: string, respondentUid?: string | null): string {
   if (!rawLink || typeof rawLink !== 'string') return '';
-  const cleanUid = (respondentUid || '').trim();
-  if (!cleanUid) return rawLink;
-
   let processed = rawLink.trim();
+  if (!processed.startsWith('/') && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(processed)) {
+    processed = `https://${processed}`;
+  }
+
+  const cleanUid = (respondentUid || '').trim();
+  if (!cleanUid) return processed;
 
   // 1. Replace bracketed/template placeholders across the entire URL string (case-insensitive)
   const placeholderRegex = /\[(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
-  
-  let hadPlaceholderMatch = false;
-  if (placeholderRegex.test(processed)) {
-    hadPlaceholderMatch = true;
-    processed = processed.replace(placeholderRegex, encodeURIComponent(cleanUid));
-  }
+
+  const replaced = processed.replace(placeholderRegex, encodeURIComponent(cleanUid));
+  const hadPlaceholderMatch = replaced !== processed;
+  processed = replaced;
 
   // 2. Parse URL and ensure query parameters are properly sanitized and set without duplicates
   try {
@@ -29,7 +30,7 @@ export function resolveExternalSurveyLink(rawLink: string, respondentUid?: strin
     const params = parsed.searchParams;
 
     // List of standard respondent parameter names in order of priority
-    const targetParamKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id'];
+    const targetParamKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'subid'];
 
     let foundExistingParam = false;
     for (const key of targetParamKeys) {

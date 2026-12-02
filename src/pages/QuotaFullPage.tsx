@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Users } from 'lucide-react';
+import SurveyResultCard from '@/components/SurveyResultCard';
 
 export default function QuotaFullPage() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const hasVendorLookup = Boolean(
+    params.get('uid') || params.get('UID') || params.get('user_id') || params.get('rid') || params.get('redirect') || params.get('vendorId')
+  );
   const [countdown, setCountdown] = useState(5);
 
   useEffect(() => {
+    if (hasVendorLookup) return;
     const timer = setInterval(() => {
       setCountdown((prev) => {
         if (prev <= 1) {
@@ -19,7 +26,11 @@ export default function QuotaFullPage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [navigate]);
+  }, [navigate, hasVendorLookup]);
+
+  if (hasVendorLookup) {
+    return <SurveyResultCard />;
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-yellow-50 to-amber-100 flex items-center justify-center px-4">

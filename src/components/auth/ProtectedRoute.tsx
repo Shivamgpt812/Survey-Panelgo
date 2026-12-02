@@ -1,6 +1,7 @@
 import React from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
+import { getVendorSession } from '@/lib/vendorSession';
 import { PlayfulCard, PlayfulButton } from '@/components/ui/playful';
 import { DecorativeBlob, DotGrid, IconCircle } from '@/components/decorations';
 import { ShieldAlert, Lock, ArrowLeft, Home } from 'lucide-react';
@@ -59,6 +60,16 @@ export const UserRoute: React.FC<{ children: React.ReactNode }> = ({ children })
       {children}
     </ProtectedRoute>
   );
+};
+
+export const VendorOrUserRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const hasVendorParam = Boolean(params.get('vendorId') || params.get('vendor') || getVendorSession());
+  if (hasVendorParam) {
+    return <>{children}</>;
+  }
+  return <UserRoute>{children}</UserRoute>;
 };
 
 export const PanelRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {

@@ -33,16 +33,41 @@ export default function SurveyResultCard() {
     }
   };
 
-  const pid = params.get("pid");
-  const uid = params.get("uid");
-  const rawStatus = params.get("status");
-  const ip = params.get("ip");
-  const time = params.get("time");
-  const redirectUrl = params.get("redirect");
+  const getParamInsensitive = (keys: string[]): string | null => {
+    const map = new Map<string, string>();
+    params.forEach((v, k) => {
+      if (!map.has(k.toLowerCase()) && v.trim() !== '') {
+        map.set(k.toLowerCase(), v.trim());
+      }
+    });
+    for (const k of keys) {
+      const val = map.get(k.toLowerCase());
+      if (val) return val;
+    }
+    return null;
+  };
 
-  // Infer status code from pathname if not in query
+  const pid = getParamInsensitive(["pid", "projectid", "project_id", "surveyid", "survey_id"]);
+  const uid = getParamInsensitive([
+    "uid", "user_id", "userid", "rid", "respid", "user",
+    "participant_id", "respondent_id", "click_id", "clickid", "subid"
+  ]);
+  const rawStatus = getParamInsensitive(["status", "s", "result"]);
+  const explicitVendorId = getParamInsensitive(["vendorId", "vendor_id", "vendor"]);
+  const ip = getParamInsensitive(["ip"]);
+  const time = getParamInsensitive(["time"]);
+  const redirectUrl = getParamInsensitive(["redirect"]);
+
+  // Infer status code from query or pathname
   const inferStatus = (): string => {
-    if (rawStatus) return rawStatus;
+    if (rawStatus) {
+      const lower = rawStatus.toLowerCase();
+      if (['1', 'complete', 'completed', 'success'].includes(lower)) return '1';
+      if (['2', 'terminate', 'terminated', 'screenout', 'fail'].includes(lower)) return '2';
+      if (['3', 'quota', 'quotafull', 'quota_full', 'quota-full', 'overquota'].includes(lower)) return '3';
+      if (['4', 'security', 'security_terminated', 'security-block', 'fraud'].includes(lower)) return '4';
+      return rawStatus;
+    }
     const path = location.pathname.toLowerCase();
     if (path.includes('terminated')) return '2';
     if (path.includes('quota')) return '3';
@@ -55,7 +80,7 @@ export default function SurveyResultCard() {
   const config = statusConfig[status] || { label: "Result", color: "#7C83FD" };
 
   // State to avoid flashing our card when vendor redirect exists
-  const [isCheckingVendor, setIsCheckingVendor] = useState(Boolean(uid || redirectUrl));
+  const [isCheckingVendor, setIsCheckingVendor] = useState(Boolean(uid || redirectUrl || explicitVendorId));
   const [isVendorRedirecting, setIsVendorRedirecting] = useState(false);
 
   // Function to parse comma-separated IPs
@@ -83,14 +108,15 @@ export default function SurveyResultCard() {
         return;
       }
 
-      // 2. If UID is present, query backend to see if this UID belongs to a vendor session
-      if (uid) {
+      // 2. If UID or vendorId is present, query backend to see if this session belongs to a vendor
+      if (uid || explicitVendorId) {
         try {
           const queryParams = new URLSearchParams({
-            uid: uid.trim(),
             status,
           });
+          if (uid) queryParams.set('uid', uid.trim());
           if (pid) queryParams.set('pid', pid.trim());
+          if (explicitVendorId) queryParams.set('vendorId', explicitVendorId.trim());
 
           const response = await fetch(`${API_BASE_URL}/api/redirect?${queryParams.toString()}`, {
             headers: {
@@ -125,7 +151,7 @@ export default function SurveyResultCard() {
     return () => {
       active = false;
     };
-  }, [redirectUrl, uid, status, pid]);
+  }, [redirectUrl, uid, status, pid, explicitVendorId]);
 
   // When checking for or performing a vendor redirect, do NOT display our card
   if (isCheckingVendor || isVendorRedirecting) {

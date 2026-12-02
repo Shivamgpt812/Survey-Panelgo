@@ -3,28 +3,43 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Coins, Check, AlertCircle, Shield, PartyPopper } from 'lucide-react';
 import { PlayfulCard, PlayfulButton, PlayfulBadge, PlayfulProgress } from '@/components/ui/playful';
 import { DecorativeBlob, DotGrid, IconCircle } from '@/components/decorations';
-import type { Survey, User } from '@/types';
-import { apiGet, apiPost } from '@/lib/api';
+import type { Survey, User, Vendor } from '@/types';
+import { apiGet, apiPost, API_BASE_URL } from '@/lib/api';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 import { useToast } from '@/hooks/useToast';
 import { getStoredToken, useAuth } from '@/hooks/useAuth';
 import { useSurveyTracker } from '@/components/SurveyTracker';
+import { getVendorSession, getVendorUid, storeVendorSession } from '@/lib/vendorSession';
+import { resolveExternalSurveyLink } from '@/lib/urlUtils';
 import confetti from 'canvas-confetti';
 
 const InternalSurveyPage: React.FC = () => {
   const navigate = useNavigate();
   const { surveyId } = useParams<{ surveyId: string }>();
   const [searchParams] = useSearchParams();
-  const vendorId = searchParams.get('vendorId');
+  const vendorId = searchParams.get('vendorId') || searchParams.get('vendor') || getVendorSession();
+  const vendorUid = (
+    searchParams.get('uid') ||
+    searchParams.get('UID') ||
+    searchParams.get('user_id') ||
+    searchParams.get('userid') ||
+    searchParams.get('rid') ||
+    searchParams.get('respid') ||
+    searchParams.get('user') ||
+    getVendorUid() ||
+    ''
+  ).trim();
   const { addToast } = useToast();
   const { refreshUser } = useAuth();
 
   console.log('=== INTERNAL SURVEY PAGE DEBUG ===');
   console.log('Survey ID from URL:', surveyId);
   console.log('Vendor ID from URL:', vendorId);
+  console.log('Vendor UID:', vendorUid);
   console.log('=================================');
 
   const [survey, setSurvey] = useState<Survey | undefined>(undefined);
+  const [vendor, setVendor] = useState<Vendor | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [answers, setAnswers] = useState<Record<string, string | number>>({});
   const [currentStep, setCurrentStep] = useState(0);
@@ -33,6 +48,25 @@ const InternalSurveyPage: React.FC = () => {
 
   // Survey tracking integration
   const { startTracking, completeTracking, trackingData } = useSurveyTracker(surveyId || '');
+
+  useEffect(() => {
+    if (!vendorId) return;
+    storeVendorSession(vendorId, vendorUid);
+    void apiGet<{ vendors: Vendor[] }>('/api/vendors')
+      .then(({ vendors }) => {
+        const found = vendors.find((v) => v.id === vendorId);
+        if (found) setVendor(found);
+      })
+      .catch(() => {});
+
+    if (vendorUid && surveyId) {
+      void apiPost('/api/survey-session/register', {
+        surveyId,
+        vendorId,
+        uid: vendorUid,
+      }).catch(() => {});
+    }
+  }, [vendorId, vendorUid, surveyId]);
 
   useEffect(() => {
     if (!surveyId) {
@@ -55,15 +89,15 @@ const InternalSurveyPage: React.FC = () => {
       .finally(() => setLoading(false));
   }, [surveyId]);
 
-  // Start tracking when survey loads
+  // Start tracking for non-vendor users when survey loads
   useEffect(() => {
-    if (survey && surveyId && !trackingData) {
+    if (survey && surveyId && !vendorId && !trackingData) {
       console.log('Starting tracking for survey:', survey.title);
       startTracking().catch(error => {
         console.error('Failed to start tracking:', error);
       });
     }
-  }, [survey, surveyId, trackingData]); // Removed startTracking from dependencies
+  }, [survey, surveyId, vendorId, trackingData]); // Removed startTracking from dependencies
 
   // Prevent multiple tracking starts
   const [trackingStarted, setTrackingStarted] = useState(false);
@@ -180,7 +214,52 @@ const InternalSurveyPage: React.FC = () => {
     }
   };
 
+  const redirectToVendor = (statusCode: 1 | 2 | 3) => {
+    if (!vendorId) return;
+    if (vendorUid) {
+      const params = new URLSearchParams({
+        pid: survey?.id || surveyId || '',
+        uid: vendorUid,
+        vendorId,
+        status: String(statusCode),
+      });
+      window.location.replace(`${API_BASE_URL}/api/redirect?${params.toString()}`);
+      return;
+    }
+    const rawTarget =
+      statusCode === 1
+        ? vendor?.redirectLinks?.complete
+        : statusCode === 3
+        ? vendor?.redirectLinks?.quotaFull
+        : vendor?.redirectLinks?.terminate;
+    if (rawTarget) {
+      window.location.replace(resolveExternalSurveyLink(rawTarget, vendorUid));
+      return;
+    }
+    const params = new URLSearchParams({
+      pid: survey?.id || surveyId || '',
+      vendorId,
+      status: String(statusCode),
+    });
+    window.location.replace(`${API_BASE_URL}/api/redirect?${params.toString()}`);
+  };
+
   const handleExit = async () => {
+    if (vendorId) {
+      try {
+        await apiPost('/api/responses', {
+          surveyId: survey?.id || surveyId,
+          vendorId,
+          userId: vendorUid || undefined,
+          status: 'terminate',
+        }, getStoredToken() || undefined);
+      } catch {
+        /* ignore */
+      }
+      redirectToVendor(2);
+      return;
+    }
+
     if (trackingData) {
       try {
         await completeTracking('terminated');
@@ -192,18 +271,60 @@ const InternalSurveyPage: React.FC = () => {
   };
 
   const handleSubmit = async () => {
-    if (!trackingData) {
+    if (!vendorId && !trackingData) {
       addToast('Tracking not initialized. Please try again.', 'error');
       return;
     }
 
     setIsSubmitting(true);
     try {
-      // Submit internal survey completion
+      const token = getStoredToken();
+      if (vendorId) {
+        if (token) {
+          try {
+            await apiPost<{ user: User }>('/api/internal-complete', {
+              surveyId: survey!.id,
+              vendorId,
+            }, token);
+            await refreshUser();
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : '';
+            if (!msg.includes('already completed')) {
+              await apiPost('/api/responses', {
+                surveyId: survey!.id,
+                vendorId,
+                userId: vendorUid || undefined,
+                status: 'complete',
+              }).catch(() => {});
+            }
+          }
+        } else {
+          await apiPost('/api/responses', {
+            surveyId: survey!.id,
+            vendorId,
+            userId: vendorUid || undefined,
+            status: 'complete',
+          }).catch(() => {});
+        }
+
+        if (vendorUid && surveyId) {
+          await apiPost('/api/survey-session/register', {
+            surveyId,
+            vendorId,
+            uid: vendorUid,
+          }).catch(() => {});
+        }
+
+        addToast('🎉 Survey completed successfully!', 'success');
+        redirectToVendor(1);
+        return;
+      }
+
+      // Non-vendor internal survey completion
       await apiPost<{ user: User }>('/api/internal-complete', { 
         surveyId: survey!.id,
-        vendorId: vendorId || undefined
-      }, getStoredToken());
+        vendorId: undefined
+      }, token);
       await refreshUser();
       
       // Complete tracking with 'completed' status - this will redirect automatically
@@ -220,6 +341,10 @@ const InternalSurveyPage: React.FC = () => {
       addToast('🎉 Survey completed successfully!', 'success');
     } catch (e) {
       console.error('Survey completion error:', e);
+      if (vendorId) {
+        redirectToVendor(2);
+        return;
+      }
       
       // Check if it's "already completed" error - if so, still mark tracking as completed
       const errorMessage = e instanceof Error ? e.message : 'Could not complete survey';
