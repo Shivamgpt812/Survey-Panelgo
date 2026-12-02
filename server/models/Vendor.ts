@@ -11,6 +11,15 @@ const vendorSchema = new mongoose.Schema(
     },
     completedSurveys: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Survey' }],
     totalCompletions: { type: Number, default: 0 },
+    createdBy: { type: String, default: '', index: true },
+    createdByName: { type: String, default: '' },
+    assignedSurveys: [
+      {
+        surveyId: { type: String, required: true },
+        pid: { type: String, default: '' },
+        assignedAt: { type: Date, default: Date.now },
+      },
+    ],
   },
   {
     timestamps: true,

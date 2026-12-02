@@ -25,6 +25,7 @@ import {
   optionalAuth,
   requireAuth,
   requireAdmin,
+  requireAdminOrSubAdmin,
   type AuthedRequest,
 } from './middleware/optionalAuth.js';
 import { OAuth2Client } from 'google-auth-library';
@@ -167,9 +168,15 @@ app.post('/api/auth/login', async (req, res) => {
       return;
     }
 
+    if (user.isActive === false) {
+      res.status(403).json({ error: 'Account is deactivated. Please contact the administrator.' });
+      return;
+    }
+
     // STRICT ISOLATION: Panelists cannot log in via the normal /auth portal
     if (
       user.role !== 'admin' &&
+      user.role !== 'subadmin' &&
       user.panelType &&
       ['b2b', 'b2c', 'patients-carers', 'healthcare-professionals'].includes(user.panelType)
     ) {
@@ -819,9 +826,13 @@ app.delete('/api/surveys/:id', requireAdmin, async (req, res) => {
 });
 
 // ---------- Vendors ----------
-app.get('/api/vendors', async (_req, res) => {
+app.get('/api/vendors', async (req, res) => {
   try {
-    const vendors = await Vendor.find().sort({ createdAt: -1 });
+    const filter: Record<string, unknown> = {};
+    if (req.query.createdBy) {
+      filter.createdBy = String(req.query.createdBy);
+    }
+    const vendors = await Vendor.find(filter).sort({ createdAt: -1 });
     res.json({ vendors: vendors.map((v) => v.toJSON()) });
   } catch (e) {
     console.error(e);
@@ -829,7 +840,7 @@ app.get('/api/vendors', async (_req, res) => {
   }
 });
 
-app.post('/api/vendors', requireAdmin, async (req: AuthedRequest, res) => {
+app.post('/api/vendors', requireAdminOrSubAdmin, async (req: AuthedRequest, res) => {
   try {
     const { name, redirectLinks } = req.body as {
       name?: string;
@@ -844,6 +855,8 @@ app.post('/api/vendors', requireAdmin, async (req: AuthedRequest, res) => {
       res.status(400).json({ error: 'Invalid vendor payload' });
       return;
     }
+    const creatorId = req.user?._id?.toString() || '';
+    const creatorName = (req.user?.name || req.user?.email || '').trim();
     const v = await Vendor.create({
       name: name.trim(),
       redirectLinks: {
@@ -852,9 +865,11 @@ app.post('/api/vendors', requireAdmin, async (req: AuthedRequest, res) => {
         quotaFull: redirectLinks.quotaFull.trim(),
         securityTerminated: (redirectLinks.securityTerminated || '').trim(),
       },
+      createdBy: creatorId,
+      createdByName: creatorName,
     });
     await ActivityLog.create({
-      message: `Vendor added: ${v.name}`,
+      message: `Vendor added: ${v.name}${creatorName ? ` (by ${creatorName})` : ''}`,
       type: 'info',
     });
     res.status(201).json({ vendor: v.toJSON() });
@@ -864,18 +879,101 @@ app.post('/api/vendors', requireAdmin, async (req: AuthedRequest, res) => {
   }
 });
 
-app.delete('/api/vendors/:id', requireAdmin, async (req, res) => {
+app.post('/api/vendors/:id/assign-survey', requireAdminOrSubAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const { id } = req.params;
+    const { surveyId, pid } = req.body as { surveyId?: string; pid?: string };
+    if (!mongoose.isValidObjectId(id) || !surveyId || !mongoose.isValidObjectId(surveyId)) {
+      res.status(400).json({ error: 'Valid vendor and survey IDs are required' });
+      return;
+    }
+
+    const vendor = await Vendor.findById(id);
+    if (!vendor) {
+      res.status(404).json({ error: 'Vendor not found' });
+      return;
+    }
+
+    if (req.user?.role !== 'admin' && vendor.createdBy !== req.user?._id.toString()) {
+      res.status(403).json({ error: 'You can only assign surveys to your own vendors' });
+      return;
+    }
+
+    const survey = await Survey.findById(surveyId);
+    if (!survey) {
+      res.status(404).json({ error: 'Survey not found' });
+      return;
+    }
+
+    const sidStr = survey._id.toString();
+    const filtered = (vendor.assignedSurveys || []).filter(
+      (item: any) => String(item.surveyId) !== sidStr
+    );
+    filtered.push({
+      surveyId: sidStr,
+      pid: (pid || '').trim(),
+      assignedAt: new Date(),
+    });
+    vendor.set('assignedSurveys', filtered);
+    await vendor.save();
+
+    await ActivityLog.create({
+      message: `Survey "${survey.title}" assigned to vendor "${vendor.name}"`,
+      type: 'info',
+    });
+
+    res.json({ vendor: vendor.toJSON() });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Failed to assign survey to vendor' });
+  }
+});
+
+app.delete('/api/vendors/:id/assign-survey/:surveyId', requireAdminOrSubAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const { id, surveyId } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      res.status(404).json({ error: 'Vendor not found' });
+      return;
+    }
+    const vendor = await Vendor.findById(id);
+    if (!vendor) {
+      res.status(404).json({ error: 'Vendor not found' });
+      return;
+    }
+    if (req.user?.role !== 'admin' && vendor.createdBy !== req.user?._id.toString()) {
+      res.status(403).json({ error: 'You can only modify your own vendors' });
+      return;
+    }
+    const remaining = (vendor.assignedSurveys || []).filter(
+      (item: any) => String(item.surveyId) !== String(surveyId)
+    );
+    vendor.set('assignedSurveys', remaining);
+    await vendor.save();
+    res.json({ vendor: vendor.toJSON() });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'Failed to unassign survey' });
+  }
+});
+
+app.delete('/api/vendors/:id', requireAdminOrSubAdmin, async (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
     if (!mongoose.isValidObjectId(id)) {
       res.status(404).json({ error: 'Not found' });
       return;
     }
-    const v = await Vendor.findByIdAndDelete(id);
-    if (!v) {
+    const existing = await Vendor.findById(id);
+    if (!existing) {
       res.status(404).json({ error: 'Not found' });
       return;
     }
+    if (req.user?.role !== 'admin' && existing.createdBy !== req.user?._id.toString()) {
+      res.status(403).json({ error: 'You can only delete your own vendors' });
+      return;
+    }
+    await Vendor.findByIdAndDelete(id);
     res.json({ ok: true });
   } catch (e) {
     console.error(e);
@@ -1800,7 +1898,9 @@ app.get('/api/redirect', async (req, res) => {
           status: statusCode,
           statusText: statusMap[String(statusCode)] || "Unknown",
           ipAddress: req.ip || req.socket.remoteAddress || "0.0.0.0",
-          userAgent: req.get('User-Agent') || "Unknown"
+          userAgent: req.get('User-Agent') || "Unknown",
+          vendorId: String(vendor._id || vendor.id || ''),
+          surveyId: surveySession.survey_id ? String(surveySession.survey_id) : '',
         }).catch(err => console.error("Error creating redirect log:", err));
 
         // For AJAX requests, return JSON
@@ -2238,6 +2338,369 @@ app.get('/external/start', async (req, res) => {
   } catch (error) {
     console.error('External pass-through error:', error);
     return res.status(500).send('Internal server error');
+  }
+});
+
+// ---------- Sub-Admin Management & Dashboard ----------
+function computeVendorRedirectMetrics(
+  vendors: Array<any>,
+  redirectLogs: Array<any>,
+  uidToVendorId: Map<string, string>
+) {
+  const vendorStatsMap = new Map<
+    string,
+    {
+      vendorId: string;
+      vendorName: string;
+      assignedCount: number;
+      totalRedirects: number;
+      completes: number;
+      terminates: number;
+      quotaFull: number;
+      securityTerminated: number;
+    }
+  >();
+
+  for (const v of vendors) {
+    const vid = String(v._id || v.id);
+    vendorStatsMap.set(vid, {
+      vendorId: vid,
+      vendorName: v.name || 'Vendor',
+      assignedCount: Array.isArray(v.assignedSurveys) ? v.assignedSurveys.length : 0,
+      totalRedirects: 0,
+      completes: 0,
+      terminates: 0,
+      quotaFull: 0,
+      securityTerminated: 0,
+    });
+  }
+
+  let totalRedirects = 0;
+  let completes = 0;
+  let terminates = 0;
+  let quotaFull = 0;
+  let securityTerminated = 0;
+
+  const enrichedLogs: Array<any> = [];
+
+  for (const log of redirectLogs) {
+    const resolvedVid =
+      (log.vendorId && String(log.vendorId).trim()) ||
+      uidToVendorId.get(String(log.uid || '').trim()) ||
+      '';
+    const entry = resolvedVid ? vendorStatsMap.get(resolvedVid) : undefined;
+    if (!entry) continue;
+
+    const status = Number(log.status);
+    totalRedirects += 1;
+    entry.totalRedirects += 1;
+    if (status === 1) {
+      completes += 1;
+      entry.completes += 1;
+    } else if (status === 2) {
+      terminates += 1;
+      entry.terminates += 1;
+    } else if (status === 3) {
+      quotaFull += 1;
+      entry.quotaFull += 1;
+    } else if (status === 4) {
+      securityTerminated += 1;
+      entry.securityTerminated += 1;
+    }
+
+    enrichedLogs.push({
+      id: String(log._id || log.id),
+      pid: log.pid,
+      uid: log.uid,
+      status,
+      statusText: log.statusText,
+      ipAddress: log.ipAddress,
+      userAgent: log.userAgent,
+      vendorId: resolvedVid,
+      vendorName: entry.vendorName,
+      surveyId: log.surveyId || '',
+      createdAt: log.createdAt,
+    });
+  }
+
+  return {
+    totals: {
+      totalVendors: vendors.length,
+      totalAssignedSurveys: vendors.reduce(
+        (sum, v) => sum + (Array.isArray(v.assignedSurveys) ? v.assignedSurveys.length : 0),
+        0
+      ),
+      totalRedirects,
+      completes,
+      terminates,
+      quotaFull,
+      securityTerminated,
+    },
+    vendorBreakdown: Array.from(vendorStatsMap.values()),
+    logs: enrichedLogs,
+  };
+}
+
+app.get('/api/sub-admins', requireAdmin, async (_req, res) => {
+  try {
+    const subAdmins = await User.find({ role: 'subadmin' }).sort({ createdAt: -1 });
+    const subAdminIds = subAdmins.map((u) => u._id.toString());
+
+    const vendors = subAdminIds.length
+      ? await Vendor.find({ createdBy: { $in: subAdminIds } }).lean()
+      : [];
+    const vendorIds = vendors.map((v) => String(v._id));
+    const vendorObjectIds = vendors.map((v) => v._id);
+
+    const [sessions, logs] = vendorIds.length
+      ? await Promise.all([
+          SurveySession.find({ vendor_id: { $in: vendorObjectIds } })
+            .select('actual_user_id identifier vendor_id')
+            .lean(),
+          SurveyRedirectLogs.find({
+            $or: [{ vendorId: { $in: vendorIds } }],
+          })
+            .sort({ createdAt: -1 })
+            .lean(),
+        ])
+      : [[], []];
+
+    const uidToVendorId = new Map<string, string>();
+    for (const s of sessions as any[]) {
+      const vid = String(s.vendor_id || '');
+      if (s.actual_user_id) uidToVendorId.set(String(s.actual_user_id), vid);
+      if (s.identifier) uidToVendorId.set(String(s.identifier), vid);
+    }
+
+    const enriched = subAdmins.map((sa) => {
+      const saId = sa._id.toString();
+      const saVendors = vendors.filter((v: any) => String(v.createdBy) === saId);
+      const metrics = computeVendorRedirectMetrics(saVendors, logs, uidToVendorId);
+      return {
+        ...sa.toJSON(),
+        stats: {
+          vendorCount: metrics.totals.totalVendors,
+          assignedSurveyCount: metrics.totals.totalAssignedSurveys,
+          totalRedirects: metrics.totals.totalRedirects,
+          completes: metrics.totals.completes,
+          terminates: metrics.totals.terminates,
+          quotaFull: metrics.totals.quotaFull,
+          securityTerminated: metrics.totals.securityTerminated,
+        },
+      };
+    });
+
+    res.json({ subAdmins: enriched });
+  } catch (e) {
+    console.error('Failed to load sub-admins:', e);
+    res.status(500).json({ error: 'Failed to load sub-admins' });
+  }
+});
+
+app.post('/api/sub-admins', requireAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const { name, email, password, phone } = req.body as {
+      name?: string;
+      email?: string;
+      password?: string;
+      phone?: string;
+    };
+    if (!name?.trim() || !email?.trim() || !password || password.length < 6) {
+      res.status(400).json({ error: 'Name, valid email, and password (min 6 characters) are required' });
+      return;
+    }
+
+    const em = email.toLowerCase().trim();
+    const existing = await User.findOne({ email: em });
+    if (existing) {
+      res.status(409).json({ error: 'An account with this email already exists' });
+      return;
+    }
+
+    const passwordHash = bcrypt.hashSync(password, 12);
+    const subAdmin = await User.create({
+      name: name.trim(),
+      email: em,
+      phone: (phone || '').trim(),
+      passwordHash,
+      role: 'subadmin',
+      isVerified: true,
+      onboardingCompleted: true,
+      isActive: true,
+      createdBy: req.user?._id?.toString() || '',
+      memberSince: new Date().toISOString().slice(0, 10),
+    });
+
+    await ActivityLog.create({
+      message: `Sub-Admin created: ${subAdmin.name} (${subAdmin.email})`,
+      type: 'info',
+    });
+
+    res.status(201).json({ subAdmin: subAdmin.toJSON() });
+  } catch (e) {
+    console.error('Failed to create sub-admin:', e);
+    res.status(500).json({ error: 'Failed to create sub-admin' });
+  }
+});
+
+app.patch('/api/sub-admins/:id', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      res.status(404).json({ error: 'Sub-admin not found' });
+      return;
+    }
+    const { isActive, name, phone, password } = req.body as {
+      isActive?: boolean;
+      name?: string;
+      phone?: string;
+      password?: string;
+    };
+
+    const user = await User.findOne({ _id: id, role: 'subadmin' });
+    if (!user) {
+      res.status(404).json({ error: 'Sub-admin not found' });
+      return;
+    }
+
+    if (typeof isActive === 'boolean') user.isActive = isActive;
+    if (typeof name === 'string' && name.trim()) user.name = name.trim();
+    if (typeof phone === 'string') user.phone = phone.trim();
+    if (typeof password === 'string' && password.length >= 6) {
+      user.passwordHash = bcrypt.hashSync(password, 12);
+    }
+
+    await user.save();
+    res.json({ subAdmin: user.toJSON() });
+  } catch (e) {
+    console.error('Failed to update sub-admin:', e);
+    res.status(500).json({ error: 'Failed to update sub-admin' });
+  }
+});
+
+app.delete('/api/sub-admins/:id', requireAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      res.status(404).json({ error: 'Sub-admin not found' });
+      return;
+    }
+    const deleted = await User.findOneAndDelete({ _id: id, role: 'subadmin' });
+    if (!deleted) {
+      res.status(404).json({ error: 'Sub-admin not found' });
+      return;
+    }
+    await ActivityLog.create({
+      message: `Sub-Admin removed: ${deleted.name} (${deleted.email})`,
+      type: 'info',
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    console.error('Failed to delete sub-admin:', e);
+    res.status(500).json({ error: 'Failed to delete sub-admin' });
+  }
+});
+
+app.get('/api/sub-admin/dashboard', requireAdminOrSubAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const requestedSubAdminId =
+      req.user?.role === 'admin' && req.query.subAdminId
+        ? String(req.query.subAdminId)
+        : req.user!._id.toString();
+
+    const [vendors, surveys] = await Promise.all([
+      Vendor.find({ createdBy: requestedSubAdminId }).sort({ createdAt: -1 }),
+      Survey.find({ status: 'active' }).sort({ createdAt: -1 }),
+    ]);
+
+    const vendorIds = vendors.map((v) => v._id.toString());
+    const vendorObjectIds = vendors.map((v) => v._id);
+
+    const [sessions, responses] = vendorIds.length
+      ? await Promise.all([
+          SurveySession.find({ vendor_id: { $in: vendorObjectIds } })
+            .select('actual_user_id identifier vendor_id survey_id vendor_pid')
+            .lean(),
+          Response.find({ vendorId: { $in: vendorIds } })
+            .select('userId vendorId surveyId status createdAt')
+            .lean(),
+        ])
+      : [[], []];
+
+    const uidToVendorId = new Map<string, string>();
+    const sessionUids: string[] = [];
+    for (const s of sessions as any[]) {
+      const vid = String(s.vendor_id || '');
+      if (s.actual_user_id) {
+        const u = String(s.actual_user_id);
+        uidToVendorId.set(u, vid);
+        sessionUids.push(u);
+      }
+      if (s.identifier) {
+        const idf = String(s.identifier);
+        uidToVendorId.set(idf, vid);
+        sessionUids.push(idf);
+      }
+    }
+    for (const r of responses as any[]) {
+      if (r.userId && r.vendorId) {
+        const u = String(r.userId);
+        if (!uidToVendorId.has(u)) {
+          uidToVendorId.set(u, String(r.vendorId));
+        }
+        sessionUids.push(u);
+      }
+    }
+
+    const logOrConditions: any[] = [];
+    if (vendorIds.length > 0) logOrConditions.push({ vendorId: { $in: vendorIds } });
+    if (sessionUids.length > 0) logOrConditions.push({ uid: { $in: Array.from(new Set(sessionUids)) } });
+
+    const rawLogs = logOrConditions.length
+      ? await SurveyRedirectLogs.find({ $or: logOrConditions })
+          .sort({ createdAt: -1 })
+          .limit(500)
+          .lean()
+      : [];
+
+    const metrics = computeVendorRedirectMetrics(vendors, rawLogs, uidToVendorId);
+
+    const surveyTitleMap = new Map<string, string>();
+    for (const s of surveys) {
+      surveyTitleMap.set(s._id.toString(), s.title);
+    }
+
+    const missingSurveyIds = Array.from(
+      new Set(
+        metrics.logs
+          .map((l) => l.surveyId)
+          .filter((sid) => sid && !surveyTitleMap.has(sid) && mongoose.isValidObjectId(sid))
+      )
+    );
+    if (missingSurveyIds.length > 0) {
+      const extraSurveys = await Survey.find({ _id: { $in: missingSurveyIds } })
+        .select('title')
+        .lean();
+      for (const s of extraSurveys as any[]) {
+        surveyTitleMap.set(String(s._id), s.title);
+      }
+    }
+
+    const logsWithSurvey = metrics.logs.map((l) => ({
+      ...l,
+      surveyTitle: (l.surveyId && surveyTitleMap.get(l.surveyId)) || '',
+    }));
+
+    res.json({
+      vendors: vendors.map((v) => v.toJSON()),
+      surveys: surveys.map((s) => s.toJSON()),
+      stats: metrics.totals,
+      vendorBreakdown: metrics.vendorBreakdown,
+      logs: logsWithSurvey,
+    });
+  } catch (e) {
+    console.error('Failed to load sub-admin dashboard:', e);
+    res.status(500).json({ error: 'Failed to load sub-admin dashboard' });
   }
 });
 

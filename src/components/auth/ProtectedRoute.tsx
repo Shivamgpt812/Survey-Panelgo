@@ -9,13 +9,13 @@ import { BrandLogo } from '@/components/brand/BrandLogo';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
-  allowedRoles?: ('user' | 'admin')[];
+  allowedRoles?: ('user' | 'admin' | 'subadmin')[];
   redirectTo?: string;
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
-  allowedRoles = ['user', 'admin'],
+  allowedRoles = ['user', 'admin', 'subadmin'],
   redirectTo,
 }) => {
   const { isAuthenticated, user, isLoading } = useAuth();
@@ -49,6 +49,14 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 export const AdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
     <ProtectedRoute allowedRoles={['admin']} redirectTo="/">
+      {children}
+    </ProtectedRoute>
+  );
+};
+
+export const SubAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  return (
+    <ProtectedRoute allowedRoles={['subadmin', 'admin']} redirectTo="/auth">
       {children}
     </ProtectedRoute>
   );
@@ -128,9 +136,13 @@ const AccessDeniedPage: React.FC = () => {
             variant="primary"
             className="w-full"
             leftIcon={<Home className="w-4 h-4" />}
-            onClick={() => window.location.href = user?.role === 'admin' ? '/admin' : '/dashboard'}
+            onClick={() => {
+              if (user?.role === 'admin') window.location.href = '/admin';
+              else if (user?.role === 'subadmin') window.location.href = '/sub-admin';
+              else window.location.href = '/dashboard';
+            }}
           >
-            Go to {user?.role === 'admin' ? 'Admin Panel' : 'Dashboard'}
+            Go to {user?.role === 'admin' ? 'Admin Panel' : user?.role === 'subadmin' ? 'Sub-Admin Dashboard' : 'Dashboard'}
           </PlayfulButton>
 
           <PlayfulButton

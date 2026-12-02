@@ -61,6 +61,8 @@ const AuthCallbackPage: React.FC = () => {
           // Redirect based on role
           if (result.user.role === 'admin') {
             navigate('/admin');
+          } else if (result.user.role === 'subadmin') {
+            navigate('/sub-admin');
           } else if (result.user.panelType && result.user.panelType !== 'general') {
             navigate('/panels/dashboard');
           } else {

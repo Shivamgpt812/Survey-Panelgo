@@ -7,6 +7,8 @@ export interface ISurveyRedirectLogs extends Document {
   statusText: string;
   ipAddress: string;
   userAgent: string;
+  vendorId?: string;
+  surveyId?: string;
   createdAt: Date;
 }
 
@@ -42,6 +44,16 @@ const SurveyRedirectLogsSchema: Schema = new Schema({
     required: true,
     trim: true
   },
+  vendorId: {
+    type: String,
+    default: '',
+    trim: true
+  },
+  surveyId: {
+    type: String,
+    default: '',
+    trim: true
+  },
   createdAt: {
     type: Date,
     default: Date.now
@@ -50,6 +62,7 @@ const SurveyRedirectLogsSchema: Schema = new Schema({
 
 SurveyRedirectLogsSchema.index({ pid: 1, uid: 1 });
 SurveyRedirectLogsSchema.index({ status: 1 });
+SurveyRedirectLogsSchema.index({ vendorId: 1, createdAt: -1 });
 SurveyRedirectLogsSchema.index({ createdAt: -1 });
 SurveyRedirectLogsSchema.index({ createdAt: -1, uid: 1 }); // Compound index for sort + group optimization
 

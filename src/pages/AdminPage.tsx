@@ -32,6 +32,7 @@ import {
   Menu,
   LayoutDashboard,
   ShieldAlert,
+  ShieldCheck,
 } from 'lucide-react';
 import { PlayfulButton, PlayfulCard, PlayfulBadge } from '@/components/ui/playful';
 import { DecorativeBlob, DotGrid, IconCircle } from '@/components/decorations';
@@ -52,6 +53,7 @@ import { downloadExcel } from '@/lib/excel';
 import SurveyLogs from '@/components/admin/SurveyLogs';
 import RedirectAnalytics from '@/components/admin/RedirectAnalytics';
 import RegisteredUsersTab from '@/components/admin/RegisteredUsersTab';
+import SubAdminsTab from '@/components/admin/SubAdminsTab';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
 import {
   LineChart,
@@ -95,7 +97,7 @@ const AdminPage: React.FC = () => {
   
   // Get initial tab from URL parameter, default to 'dashboard'
   const initialTab = (searchParams.get('tab') as any) || 'dashboard';
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'surveys' | 'create' | 'vendors' | 'edit' | 'logs' | 'survey-logs' | 'redirect-analytics' | 'users'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'surveys' | 'create' | 'vendors' | 'edit' | 'logs' | 'survey-logs' | 'redirect-analytics' | 'users' | 'sub-admins'>(initialTab);
   const [editingSurveyId, setEditingSurveyId] = useState<string | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -594,6 +596,16 @@ const AdminPage: React.FC = () => {
               Registered Users
             </button>
             <button
+              onClick={() => setActiveTab('sub-admins')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-jakarta text-sm font-medium transition-all ${activeTab === 'sub-admins'
+                ? 'bg-violet text-white shadow-hard'
+                : 'text-navy hover:bg-periwinkle'
+                }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              Sub-Admins
+            </button>
+            <button
               onClick={() => setActiveTab('logs')}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-jakarta text-sm font-medium transition-all ${activeTab === 'logs'
                 ? 'bg-violet text-white shadow-hard'
@@ -687,6 +699,7 @@ const AdminPage: React.FC = () => {
                   { id: 'create', label: 'Create Survey', icon: Plus },
                   { id: 'vendors', label: 'Vendors', icon: Store },
                   { id: 'users', label: 'Registered Users', icon: Users },
+                  { id: 'sub-admins', label: 'Sub-Admins', icon: ShieldCheck },
                   { id: 'logs', label: 'Activity Logs', icon: ClipboardList },
                   { id: 'survey-logs', label: 'Survey Logs', icon: Activity },
                   { id: 'redirect-analytics', label: 'Redirect Analytics', icon: BarChart3 },
@@ -2207,6 +2220,11 @@ const AdminPage: React.FC = () => {
           {/* REGISTERED USERS TAB */}
           {activeTab === 'users' && (
             <RegisteredUsersTab />
+          )}
+
+          {/* SUB-ADMINS TAB */}
+          {activeTab === 'sub-admins' && (
+            <SubAdminsTab />
           )}
         </main>
       </div>

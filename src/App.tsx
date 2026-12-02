@@ -1,7 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@/hooks/useAuth';
 import { ToastProvider } from '@/hooks/useToast';
-import { AdminRoute, UserRoute, PanelRoute, VendorOrUserRoute } from '@/components/auth/ProtectedRoute';
+import { AdminRoute, SubAdminRoute, UserRoute, PanelRoute, VendorOrUserRoute } from '@/components/auth/ProtectedRoute';
 import { LandingPage, AuthPage, DashboardPage, SurveyPage, RewardsPage, InternalSurveyPage, ServicesPage, ServiceDetailPage, BlogPage, AboutPage, BlogDetailPage, CountryDetailPage, CountryHeroSection, SuccessPage, TerminatedPage, QuotaFullPage, SecurityBlockPage, B2BPanelPage, B2CPanelPage, PatientsCarersPage, HealthcareProfessionalsPage, PanelAuthPage, PanelDashboardPage } from '@/pages';
 import SurveyResultCard from '@/components/SurveyResultCard';
 import SurveySuccess from '@/pages/SurveySuccess';
@@ -11,6 +11,7 @@ import SurveySecurity from '@/pages/SurveySecurity';
 import { WhatsAppFloat } from '@/components/ui/playful';
 import PreScreenerPage from '@/pages/PreScreenerPage';
 import AdminPage from '@/pages/AdminPage';
+import SubAdminDashboardPage from '@/pages/SubAdminDashboardPage';
 import AdminUsersPage from '@/pages/AdminUsersPage';
 import AdminPanel from '@/pages/AdminPanel';
 import VendorEntryPage from '@/pages/VendorEntryPage';
@@ -131,6 +132,14 @@ function AppContent() {
             <AdminRoute>
               <AdminPage />
             </AdminRoute>
+          }
+        />
+        <Route
+          path="/sub-admin"
+          element={
+            <SubAdminRoute>
+              <SubAdminDashboardPage />
+            </SubAdminRoute>
           }
         />
         <Route

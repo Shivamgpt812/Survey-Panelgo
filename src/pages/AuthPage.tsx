@@ -88,6 +88,8 @@ const AuthPage: React.FC = () => {
       // Redirect based on role
       if (result.user.role === 'admin') {
         navigate('/admin');
+      } else if (result.user.role === 'subadmin') {
+        navigate('/sub-admin');
       } else {
         navigate('/dashboard');
       }
@@ -272,6 +274,8 @@ const AuthPage: React.FC = () => {
               // Redirect based on role
               if (result.user.role === 'admin') {
                 navigate('/admin');
+              } else if (result.user.role === 'subadmin') {
+                navigate('/sub-admin');
               } else {
                 navigate('/dashboard');
               }

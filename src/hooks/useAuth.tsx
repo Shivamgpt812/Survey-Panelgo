@@ -36,6 +36,7 @@ interface AuthContextType extends AuthState {
   refreshUser: () => Promise<void>;
   setAuthUser: (user: User, token?: string | null) => void;
   isAdmin: () => boolean;
+  isSubAdmin: () => boolean;
   isUser: () => boolean;
 }
 
@@ -179,6 +180,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   };
 
   const isAdmin = () => state.user?.role === 'admin';
+  const isSubAdmin = () => state.user?.role === 'subadmin';
   const isUser = () => state.user?.role === 'user';
 
   return (
@@ -193,6 +195,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         refreshUser,
         setAuthUser,
         isAdmin,
+        isSubAdmin,
         isUser,
       }}
     >

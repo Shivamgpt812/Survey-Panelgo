@@ -4,7 +4,8 @@ export interface User {
   email: string;
   phone?: string;
   password?: string;
-  role: "user" | "admin";
+  role: "user" | "admin" | "subadmin";
+  isActive?: boolean;
   points: number;
   surveysCompleted: number;
   memberSince: string;
@@ -91,6 +92,12 @@ export interface AuthState {
   isLoading: boolean;
 }
 
+export interface VendorAssignedSurvey {
+  surveyId: string;
+  pid?: string;
+  assignedAt?: string;
+}
+
 export interface Vendor {
   id: string;
   name: string;
@@ -100,6 +107,23 @@ export interface Vendor {
     quotaFull: string;
     securityTerminated?: string;
   };
+  createdBy?: string;
+  createdByName?: string;
+  assignedSurveys?: VendorAssignedSurvey[];
+}
+
+export interface SubAdminStats {
+  vendorCount: number;
+  assignedSurveyCount: number;
+  totalRedirects: number;
+  completes: number;
+  terminates: number;
+  quotaFull: number;
+  securityTerminated: number;
+}
+
+export interface SubAdminAccount extends User {
+  stats?: SubAdminStats;
 }
 
 export interface SurveyResponseRecord {
