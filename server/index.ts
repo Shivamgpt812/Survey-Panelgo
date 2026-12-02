@@ -1408,11 +1408,61 @@ function getQueryParamInsensitive(query: Record<string, unknown>, keys: string[]
   }
   for (const key of keys) {
     const val = lowerMap.get(key.toLowerCase());
-    if (val !== undefined && val !== null && String(val).trim() !== '') {
-      return String(val).trim();
+    if (val !== undefined && val !== null) {
+      const cleaned = String(val).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+      if (cleaned !== '') return cleaned;
     }
   }
   return '';
+}
+
+async function findSurveySessionByUid(effectiveUid: string): Promise<any | null> {
+  const escapedUid = effectiveUid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  let session = await SurveySession.findOne({ identifier: effectiveUid })
+    .populate('vendor_id')
+    .exec();
+  if (session) return session;
+
+  session = await SurveySession.findOne({ identifier: new RegExp(`^${escapedUid}$`, 'i') })
+    .populate('vendor_id')
+    .exec();
+  if (session) return session;
+
+  // Handle provider callbacks that accidentally append a fixed suffix like "21" (e.g. uid=[identifier]21)
+  if (effectiveUid.endsWith('21') && effectiveUid.length > 4) {
+    const stripped = effectiveUid.slice(0, -2);
+    const escapedStripped = stripped.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    session = await SurveySession.findOne({ identifier: new RegExp(`^${escapedStripped}$`, 'i') })
+      .sort({ created_at: -1 })
+      .populate('vendor_id')
+      .exec();
+    if (session) {
+      console.log(`✅ Matched survey session after stripping trailing "21": ${effectiveUid} -> ${session.identifier}`);
+      return session;
+    }
+  }
+
+  // Fallback: match a recent session whose identifier is a strict prefix with a short provider suffix (<= 6 chars)
+  if (effectiveUid.length >= 5) {
+    const lowerUid = effectiveUid.toLowerCase();
+    const recentSessions = await SurveySession.find()
+      .sort({ created_at: -1 })
+      .limit(50)
+      .populate('vendor_id')
+      .exec();
+
+    const candidates = recentSessions.filter((s: any) => {
+      const id = String(s.identifier || '').trim().toLowerCase();
+      return id.length >= 3 && lowerUid.startsWith(id) && lowerUid.length - id.length <= 6;
+    });
+    if (candidates.length > 0) {
+      candidates.sort((a: any, b: any) => String(b.identifier).length - String(a.identifier).length);
+      console.log(`✅ Matched survey session via prefix fallback: ${effectiveUid} -> ${candidates[0].identifier}`);
+      return candidates[0];
+    }
+  }
+
+  return null;
 }
 
 function normalizeStatusCode(rawStatus: string): number {
@@ -1469,16 +1519,7 @@ app.get('/api/redirect', async (req, res) => {
     if (effectiveUid) {
       try {
         console.log("🔍 STEP 2: Looking up survey session for uid:", effectiveUid);
-        surveySession = await SurveySession.findOne({ identifier: effectiveUid })
-          .populate('vendor_id')
-          .exec();
-
-        if (!surveySession) {
-          const escapedUid = effectiveUid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-          surveySession = await SurveySession.findOne({ identifier: new RegExp(`^${escapedUid}$`, 'i') })
-            .populate('vendor_id')
-            .exec();
-        }
+        surveySession = await findSurveySessionByUid(effectiveUid);
 
         if (surveySession) {
           console.log("✅ STEP 2: Survey session FOUND");
@@ -1512,8 +1553,12 @@ app.get('/api/redirect', async (req, res) => {
           }
         } else {
           // Fallback: Check Response collection for previous vendor submission
+          const candidateUids = [effectiveUid];
+          if (effectiveUid.endsWith('21') && effectiveUid.length > 4) {
+            candidateUids.push(effectiveUid.slice(0, -2));
+          }
           const lastResponse: any = await Response.findOne({
-            userId: effectiveUid,
+            userId: { $in: candidateUids },
             vendorId: { $exists: true, $ne: null }
           }).sort({ createdAt: -1 });
 
@@ -1527,10 +1572,11 @@ app.get('/api/redirect', async (req, res) => {
               }
             }
             if (vendor) {
+              const resolvedUid = lastResponse.userId || effectiveUid;
               surveySession = {
-                actual_user_id: effectiveUid,
+                actual_user_id: resolvedUid,
                 vendor_id: vendor._id,
-                identifier: effectiveUid
+                identifier: resolvedUid
               };
             }
           }
@@ -1588,13 +1634,13 @@ app.get('/api/redirect', async (req, res) => {
       }
 
       if (vendorUrl) {
-        let finalVendorUrl = vendorUrl.trim();
+        let finalVendorUrl = vendorUrl.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
         if (!/^https?:\/\//i.test(finalVendorUrl)) {
           finalVendorUrl = `https://${finalVendorUrl}`;
         }
 
-        const uidVal = String(surveySession.actual_user_id || '').trim();
-        const placeholderRegex = /\[(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
+        const uidVal = String(surveySession.actual_user_id || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+        const placeholderRegex = /\[#?(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)#?\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
 
         const replaced = finalVendorUrl.replace(placeholderRegex, encodeURIComponent(uidVal));
         const hadPlaceholder = replaced !== finalVendorUrl;
@@ -1603,16 +1649,16 @@ app.get('/api/redirect', async (req, res) => {
         if (uidVal) {
           try {
             const parsed = new URL(finalVendorUrl);
-            const targetKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'subid'];
+            const targetKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'respondent_id', 'subid'];
             let found = false;
-            for (const k of targetKeys) {
-              if (parsed.searchParams.has(k)) {
+            for (const [actualKey, rawCur] of Array.from(parsed.searchParams.entries())) {
+              if (targetKeys.includes(actualKey.toLowerCase())) {
                 found = true;
-                const cur = parsed.searchParams.get(k) || '';
-                if (!cur || cur === uidVal || /^(\[.*\]|\{.*\}|###.*###|%%.*%%|XXXXX?)$/i.test(cur) || !hadPlaceholder) {
-                  parsed.searchParams.set(k, uidVal);
+                const cur = rawCur.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+                if (!cur || cur === uidVal || /^(\[.*|[\{%].*|###.*###|%%.*%%|x{2,}\d*)$/i.test(cur) || !hadPlaceholder) {
+                  parsed.searchParams.set(actualKey, uidVal);
                 } else {
-                  parsed.searchParams.set(k, cur);
+                  parsed.searchParams.set(actualKey, cur);
                 }
               }
             }

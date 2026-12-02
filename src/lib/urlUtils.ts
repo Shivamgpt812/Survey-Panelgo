@@ -8,20 +8,32 @@
  */
 export function resolveExternalSurveyLink(rawLink: string, respondentUid?: string | null): string {
   if (!rawLink || typeof rawLink !== 'string') return '';
-  let processed = rawLink.trim();
+  let processed = rawLink.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   if (!processed.startsWith('/') && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(processed)) {
     processed = `https://${processed}`;
   }
 
-  const cleanUid = (respondentUid || '').trim();
+  const cleanUid = (respondentUid || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   if (!cleanUid) return processed;
 
-  // 1. Replace bracketed/template placeholders across the entire URL string (case-insensitive)
-  const placeholderRegex = /\[(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
+  // Replace transaction_id placeholders if present
+  processed = processed.replace(/\[#?transaction_id#?\]|\{transaction_id\}/gi, encodeURIComponent(`${cleanUid}_${Date.now()}`));
+
+  // 1. Replace bracketed/template UID placeholders across the entire URL string (case-insensitive)
+  const placeholderRegex = /\[#?(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)#?\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|pid|respondent_id|participant_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
 
   const replaced = processed.replace(placeholderRegex, encodeURIComponent(cleanUid));
   const hadPlaceholderMatch = replaced !== processed;
   processed = replaced;
+
+  const isPlaceholderValue = (val: string) => {
+    const v = val.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    return (
+      !v ||
+      v === cleanUid ||
+      /^(x{2,}\d*|\[.*|[\{%].*|###.*###|%%.*%%|your_?(?:user_?)?id|identifier)$/i.test(v)
+    );
+  };
 
   // 2. Parse URL and ensure query parameters are properly sanitized and set without duplicates
   try {
@@ -30,24 +42,27 @@ export function resolveExternalSurveyLink(rawLink: string, respondentUid?: strin
     const params = parsed.searchParams;
 
     // List of standard respondent parameter names in order of priority
-    const targetParamKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'subid'];
+    const targetParamKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'respondent_id', 'subid'];
 
     let foundExistingParam = false;
-    for (const key of targetParamKeys) {
-      if (params.has(key)) {
+    for (const [actualKey, rawVal] of Array.from(params.entries())) {
+      if (targetParamKeys.includes(actualKey.toLowerCase())) {
         foundExistingParam = true;
-        const currentVal = params.get(key) || '';
-        // If it was already replaced by placeholder regex, ensure all duplicate keys of this name are collapsed to one
-        if (
-          !currentVal ||
-          currentVal === cleanUid ||
-          /^(XXXXX?|\[.*\]|\{.*\}|###.*###|%%.*%%)$/i.test(currentVal) ||
-          !hadPlaceholderMatch
-        ) {
-          params.set(key, cleanUid);
+        const cleanVal = rawVal.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+        if (isPlaceholderValue(cleanVal) || !hadPlaceholderMatch) {
+          params.set(actualKey, cleanUid);
         } else {
-          // Clean duplicate parameters of the same key
-          params.set(key, currentVal);
+          params.set(actualKey, cleanVal);
+        }
+      }
+    }
+
+    // Some survey providers (e.g. Worldwide Research) pass respondent ID via ?pid= (when project is ?gid=)
+    if (!foundExistingParam && !hadPlaceholderMatch) {
+      for (const [actualKey, rawVal] of Array.from(params.entries())) {
+        if (actualKey.toLowerCase() === 'pid' && isPlaceholderValue(rawVal)) {
+          foundExistingParam = true;
+          params.set(actualKey, cleanUid);
         }
       }
     }
