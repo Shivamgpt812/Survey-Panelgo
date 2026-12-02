@@ -762,10 +762,16 @@ app.get('/api/surveys/:id', optionalAuth, async (req: AuthedRequest, res) => {
   }
 });
 
-app.post('/api/surveys', requireAdmin, async (req: AuthedRequest, res) => {
+app.post('/api/surveys', requireAdminOrSubAdmin, async (req: AuthedRequest, res) => {
   try {
     const body = req.body as Record<string, unknown>;
-    const doc = await Survey.create(body);
+    const creatorId = req.user?._id?.toString() || '';
+    const creatorName = (req.user?.name || req.user?.email || '').trim();
+    const doc = await Survey.create({
+      ...body,
+      createdBy: creatorId,
+      createdByName: creatorName,
+    });
     const sid = doc._id.toString();
     if (doc.questions?.length) {
       doc.questions = doc.questions.map((q: any) => ({
@@ -775,7 +781,7 @@ app.post('/api/surveys', requireAdmin, async (req: AuthedRequest, res) => {
       await doc.save();
     }
     await ActivityLog.create({
-      message: `New survey created: ${doc.title}`,
+      message: `New survey created: ${doc.title}${creatorName ? ` (by ${creatorName})` : ''}`,
       type: 'info',
     });
     res.status(201).json({ survey: doc.toJSON() });

@@ -42,9 +42,10 @@ import {
   Legend,
 } from 'recharts';
 import { apiGet, apiPost, apiDelete } from '@/lib/api';
+import CreateSurveyTab from '@/components/admin/CreateSurveyTab';
 import type { Survey, Vendor } from '@/types';
 
-type SubAdminTab = 'overview' | 'vendors' | 'assign' | 'redirects';
+type SubAdminTab = 'overview' | 'create' | 'vendors' | 'assign' | 'redirects';
 
 interface VendorBreakdownItem {
   vendorId: string;
@@ -357,6 +358,7 @@ const SubAdminDashboardPage: React.FC = () => {
 
   const navItems: Array<{ id: SubAdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    { id: 'create', label: 'Create Survey', icon: Plus },
     { id: 'vendors', label: 'Vendors', icon: Store },
     { id: 'assign', label: 'Assign Surveys', icon: Link2 },
     { id: 'redirects', label: 'Redirects & Stats', icon: BarChart3 },
@@ -1003,6 +1005,22 @@ const SubAdminDashboardPage: React.FC = () => {
                 )}
               </PlayfulCard>
             </div>
+          )}
+
+          {/* CREATE SURVEY TAB */}
+          {activeTab === 'create' && (
+            <CreateSurveyTab
+              onCreated={async (createdSurvey) => {
+                await loadDashboard();
+                if (createdSurvey?.status === 'active') {
+                  setSelectedSurveyId(createdSurvey.id);
+                  setActiveTab('assign');
+                } else {
+                  setActiveTab('overview');
+                }
+              }}
+              onCancel={() => setActiveTab('overview')}
+            />
           )}
         </main>
       </div>

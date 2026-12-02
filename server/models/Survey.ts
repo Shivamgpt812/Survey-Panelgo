@@ -43,6 +43,8 @@ const surveySchema = new mongoose.Schema(
     isPopular: { type: Boolean },
     preScreener: { type: [preScreenerSchema], default: [] },
     questions: { type: [questionSchema], default: [] },
+    createdBy: { type: String, default: '' },
+    createdByName: { type: String, default: '' },
   },
   {
     timestamps: true,
