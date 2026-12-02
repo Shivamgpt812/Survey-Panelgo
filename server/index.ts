@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import path from 'path';
 import { connectDb } from './db.js';
 import { signToken } from './lib/auth.js';
+import { getClientIp } from './lib/clientIp.js';
 import { User } from './models/User.js';
 import { Survey } from './models/Survey.js';
 import { Reward } from './models/Reward.js';
@@ -31,6 +32,7 @@ import {
 import { OAuth2Client } from 'google-auth-library';
 
 const app = express();
+app.set('trust proxy', true);
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:4173',
@@ -1343,20 +1345,7 @@ app.post('/api/survey-tracking/start', optionalAuth, async (req: AuthedRequest, 
     const userId = req.user?._id?.toString() || `anonymous_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
 
     // Get real IP address
-    const xForwardedFor = req.headers['x-forwarded-for'];
-    const xRealIP = req.headers['x-real-ip'];
-    let ipAddress = (req as any).ip || (req as any).connection?.remoteAddress || 'unknown';
-
-    if (Array.isArray(xForwardedFor)) {
-      ipAddress = xForwardedFor[0];
-    } else if (typeof xForwardedFor === 'string') {
-      ipAddress = xForwardedFor.split(',')[0].trim();
-    } else if (xRealIP) {
-      ipAddress = xRealIP as string;
-    }
-
-    // Clean up IP address (remove ::ffff: prefix if present)
-    ipAddress = ipAddress.replace(/^::ffff:/, '');
+    const ipAddress = getClientIp(req);
 
     res.json({
       clickId,
@@ -1385,20 +1374,7 @@ app.post('/api/survey-tracking/complete', optionalAuth, async (req: AuthedReques
     }
 
     // Get real IP address
-    const xForwardedFor = req.headers['x-forwarded-for'];
-    const xRealIP = req.headers['x-real-ip'];
-    let ipAddress = (req as any).ip || (req as any).connection?.remoteAddress || 'unknown';
-
-    if (Array.isArray(xForwardedFor)) {
-      ipAddress = xForwardedFor[0];
-    } else if (typeof xForwardedFor === 'string') {
-      ipAddress = xForwardedFor.split(',')[0].trim();
-    } else if (xRealIP) {
-      ipAddress = xRealIP as string;
-    }
-
-    // Clean up IP address
-    ipAddress = ipAddress.replace(/^::ffff:/, '');
+    const ipAddress = getClientIp(req);
 
     // Create tracking record
     const tracking = await SurveyTracking.create({
@@ -1893,7 +1869,7 @@ app.get('/api/redirect', async (req, res) => {
           uid: uidVal || 'anonymous',
           status: statusCode,
           statusText: statusMap[String(statusCode)] || "Unknown",
-          ipAddress: req.ip || req.socket.remoteAddress || "0.0.0.0",
+          ipAddress: getClientIp(req),
           userAgent: req.get('User-Agent') || "Unknown",
           vendorId: String(vendor._id || vendor.id || ''),
           surveyId: surveySession.survey_id ? String(surveySession.survey_id) : '',
@@ -1941,10 +1917,7 @@ app.get('/api/redirect', async (req, res) => {
     };
 
     const statusText = statusMap[String(statusCode)] || "Unknown";
-    const rawIp = req.headers["x-forwarded-for"] as string;
-    const ip = rawIp
-      ? rawIp.split(",")[0].trim()
-      : req.socket.remoteAddress || "Unknown";
+    const ip = getClientIp(req);
     const timestamp = new Date().toISOString();
 
     SurveyRedirectLogs.create({

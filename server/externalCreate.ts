@@ -8,6 +8,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { getClientIp } from './lib/clientIp.js';
 
 const router = express.Router();
 
@@ -257,8 +258,7 @@ router.get('/external/router', async (req, res) => {
         saveRidToTokenMapping(String(rid), String(token));
         
         // Capture start IP
-        const rawIp = req.headers["x-forwarded-for"] as string;
-        const startIp = rawIp ? rawIp.split(",")[0].trim() : req.socket.remoteAddress || "Unknown";
+        const startIp = getClientIp(req);
         
         // Save UID mapping to database for vendor redirect lookup with start IP
         await saveUidMapping(String(rid), String(token), survey.pid, startIp);
@@ -326,8 +326,7 @@ router.get("/external/redirect/:status", async (req, res) => {
         const statusMap: Record<number, string> = { 1: "Completed", 2: "Terminated", 3: "Quota Full" };
 
         // Capture end IP
-        const rawIp = req.headers["x-forwarded-for"] as string;
-        const endIp = rawIp ? rawIp.split(",")[0].trim() : req.socket.remoteAddress || "Unknown";
+        const endIp = getClientIp(req);
 
         // Update end IP in respondent mapping
         await updateEndIp(String(rid), endIp);

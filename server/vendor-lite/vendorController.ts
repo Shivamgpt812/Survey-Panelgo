@@ -4,6 +4,7 @@ import IVendorSurvey from './surveyModel.js';
 import IVendorResponse from './responseModel.js';
 import { SurveyRedirectLogs } from '../models/SurveyRedirectLogs.js';
 import { processExternalSurveyLink } from '../lib/surveySessionUtils.js';
+import { getClientIp } from '../lib/clientIp.js';
 
 export const generateRandomToken = (): string => {
   return Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
@@ -411,7 +412,7 @@ export const validatePreScreener = async (req: Request, res: Response) => {
       if (!validation.passed) {
         console.log("Pre-screener validation FAILED - terminating user");
         // User failed pre-screener - log as terminated and redirect
-        const ip = req.ip || req.connection.remoteAddress || 'unknown';
+        const ip = getClientIp(req);
         
         // Log the failed pre-screener attempt
         try {
@@ -538,7 +539,7 @@ export const validatePreScreener = async (req: Request, res: Response) => {
       });
       
       if (survey) {
-        const ip = req.ip || req.connection.remoteAddress || 'unknown';
+        const ip = getClientIp(req);
         
         await SurveyRedirectLogs.create({
           pid: survey.pid,
@@ -634,7 +635,7 @@ export const submitResponse = async (req: Request, res: Response) => {
       if (!validation.passed) {
         // User failed pre-screener - log as terminated and redirect
         const uid = userId.trim();
-        const ip = req.ip || req.connection.remoteAddress || 'unknown';
+        const ip = getClientIp(req);
         
         // Log the failed pre-screener attempt
         try {
@@ -690,7 +691,7 @@ export const submitResponse = async (req: Request, res: Response) => {
     }
 
     const uid = userId.trim();
-    const ip = req.ip || req.connection.remoteAddress || 'unknown';
+    const ip = getClientIp(req);
     const status = "complete";
 
     const response = await IVendorResponse.create({
@@ -828,7 +829,7 @@ export const handleVendorRedirect = async (req: Request, res: Response) => {
         uid: uid as string,
         status: statusCode,
         statusText,
-        ipAddress: req.ip || req.connection.remoteAddress || 'unknown',
+        ipAddress: getClientIp(req),
         userAgent: req.get('User-Agent') || 'unknown'
       });
       console.log("✅ Vendor redirect log saved:", { pid, uid, status: statusCode });
