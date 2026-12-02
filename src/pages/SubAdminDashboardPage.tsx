@@ -357,7 +357,7 @@ const SubAdminDashboardPage: React.FC = () => {
 
   const navItems: Array<{ id: SubAdminTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-    { id: 'vendors', label: 'My Vendors', icon: Store },
+    { id: 'vendors', label: 'Vendors', icon: Store },
     { id: 'assign', label: 'Assign Surveys', icon: Link2 },
     { id: 'redirects', label: 'Redirects & Stats', icon: BarChart3 },
   ];
@@ -493,7 +493,7 @@ const SubAdminDashboardPage: React.FC = () => {
               {/* KPI Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-4">
                 <PlayfulCard className="p-4">
-                  <span className="font-jakarta text-xs text-navy-light">My Vendors</span>
+                  <span className="font-jakarta text-xs text-navy-light">Total Vendors</span>
                   <p className="font-outfit font-bold text-2xl text-navy mt-1">{stats.totalVendors}</p>
                 </PlayfulCard>
                 <PlayfulCard className="p-4">
@@ -553,7 +553,7 @@ const SubAdminDashboardPage: React.FC = () => {
 
                 {vendorBreakdown.length === 0 ? (
                   <p className="font-jakarta text-navy-light py-6 text-center">
-                    No vendors added yet. Go to <strong>My Vendors</strong> to add your first vendor.
+                    No vendors added yet. Go to <strong>Vendors</strong> to add your first vendor.
                   </p>
                 ) : (
                   <div className="overflow-x-auto">
@@ -593,9 +593,9 @@ const SubAdminDashboardPage: React.FC = () => {
           {activeTab === 'vendors' && (
             <div className="space-y-6">
               <div>
-                <h1 className="font-outfit font-bold text-3xl text-navy mb-2">My Vendors</h1>
+                <h1 className="font-outfit font-bold text-3xl text-navy mb-2">Vendors</h1>
                 <p className="font-jakarta text-navy-light">
-                  Add vendors with their Complete, Terminate, Quota Full, and Security Terminated redirect URLs.
+                  View all vendors (including admin-added vendors) or add new ones with Complete, Terminate, Quota Full, and Security Terminated redirect URLs.
                 </p>
               </div>
 
@@ -659,18 +659,25 @@ const SubAdminDashboardPage: React.FC = () => {
                       <PlayfulCard key={v.id} className="p-5 space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div>
-                            <h3 className="font-outfit font-bold text-lg text-navy">{v.name}</h3>
-                            <p className="font-mono text-xs text-navy-light">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <h3 className="font-outfit font-bold text-lg text-navy">{v.name}</h3>
+                              <PlayfulBadge variant={v.createdBy === user?.id ? 'violet' : 'gray'} size="sm">
+                                {v.createdBy === user?.id ? 'Added by You' : `By ${v.createdByName || 'Admin'}`}
+                              </PlayfulBadge>
+                            </div>
+                            <p className="font-mono text-xs text-navy-light mt-1">
                               {v.assignedSurveys?.length || 0} assigned survey(s)
                             </p>
                           </div>
-                          <button
-                            onClick={() => handleDeleteVendor(v)}
-                            className="p-2 rounded-lg text-pink hover:bg-pink/10"
-                            title="Delete Vendor"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          {(isAdmin() || v.createdBy === user?.id) && (
+                            <button
+                              onClick={() => handleDeleteVendor(v)}
+                              className="p-2 rounded-lg text-pink hover:bg-pink/10"
+                              title="Delete Vendor"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
 
                         <div className="space-y-1.5 text-xs font-mono">

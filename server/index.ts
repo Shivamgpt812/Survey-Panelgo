@@ -899,11 +899,6 @@ app.post('/api/vendors/:id/assign-survey', requireAdminOrSubAdmin, async (req: A
       return;
     }
 
-    if (req.user?.role !== 'admin' && vendor.createdBy !== req.user?._id.toString()) {
-      res.status(403).json({ error: 'You can only assign surveys to your own vendors' });
-      return;
-    }
-
     const survey = await Survey.findById(surveyId);
     if (!survey) {
       res.status(404).json({ error: 'Survey not found' });
@@ -944,10 +939,6 @@ app.delete('/api/vendors/:id/assign-survey/:surveyId', requireAdminOrSubAdmin, a
     const vendor = await Vendor.findById(id);
     if (!vendor) {
       res.status(404).json({ error: 'Vendor not found' });
-      return;
-    }
-    if (req.user?.role !== 'admin' && vendor.createdBy !== req.user?._id.toString()) {
-      res.status(403).json({ error: 'You can only modify your own vendors' });
       return;
     }
     const remaining = (vendor.assignedSurveys || []).filter(
@@ -2608,13 +2599,8 @@ app.delete('/api/sub-admins/:id', requireAdmin, async (req, res) => {
 
 app.get('/api/sub-admin/dashboard', requireAdminOrSubAdmin, async (req: AuthedRequest, res) => {
   try {
-    const requestedSubAdminId =
-      req.user?.role === 'admin' && req.query.subAdminId
-        ? String(req.query.subAdminId)
-        : req.user!._id.toString();
-
     const [vendors, surveys] = await Promise.all([
-      Vendor.find({ createdBy: requestedSubAdminId }).sort({ createdAt: -1 }),
+      Vendor.find().sort({ createdAt: -1 }),
       Survey.find({ status: 'active' }).sort({ createdAt: -1 }),
     ]);
 
