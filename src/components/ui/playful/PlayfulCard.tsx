@@ -19,7 +19,7 @@ const PlayfulCard = React.forwardRef<HTMLDivElement, PlayfulCardProps>(
     const baseStyles = 'relative bg-white border-2 border-navy rounded-3xl overflow-hidden';
     
     const variants = {
-      default: 'transition-all duration-200 ease-out hover:shadow-hard-hover hover:-translate-x-0.5 hover:-translate-y-0.5 hover:-rotate-1 active:shadow-hard-active active:translate-x-1 active:translate-y-1',
+      default: 'transition-shadow duration-200 ease-out hover:shadow-hard-hover',
       hover: 'transition-all duration-200 ease-out hover:shadow-hard-hover hover:-translate-x-0.5 hover:-translate-y-0.5 hover:-rotate-1',
       static: '',
     };
