@@ -46,6 +46,7 @@ export interface Survey {
   status: "active" | "inactive";
   visibility?: "all" | "vendors_only";
   strictIpCheck?: boolean;
+  allowedCountries?: string[];
   category: string;
   difficulty: "easy" | "medium" | "hard";
   targetPanel?: 'all' | 'b2b' | 'b2c' | 'patients-carers' | 'healthcare-professionals' | string;

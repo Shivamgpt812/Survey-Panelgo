@@ -1,11 +1,34 @@
-import React from 'react';
-import { Globe, Store, Check, ShieldAlert } from 'lucide-react';
+import React, { useState } from 'react';
+import { Globe, Store, Check, ShieldAlert, MapPin, Plus, X } from 'lucide-react';
+
+const PRESET_COUNTRIES: Array<{ code: string; name: string }> = [
+  { code: 'US', name: 'United States' },
+  { code: 'GB', name: 'United Kingdom' },
+  { code: 'CA', name: 'Canada' },
+  { code: 'AU', name: 'Australia' },
+  { code: 'IN', name: 'India' },
+  { code: 'DE', name: 'Germany' },
+  { code: 'FR', name: 'France' },
+  { code: 'ES', name: 'Spain' },
+  { code: 'IT', name: 'Italy' },
+  { code: 'NL', name: 'Netherlands' },
+  { code: 'BR', name: 'Brazil' },
+  { code: 'MX', name: 'Mexico' },
+  { code: 'JP', name: 'Japan' },
+  { code: 'SG', name: 'Singapore' },
+  { code: 'AE', name: 'UAE' },
+  { code: 'SA', name: 'Saudi Arabia' },
+  { code: 'ZA', name: 'South Africa' },
+  { code: 'NZ', name: 'New Zealand' },
+];
 
 interface SurveyVisibilitySelectorProps {
   value: 'all' | 'vendors_only';
   onChange: (value: 'all' | 'vendors_only') => void;
   strictIpCheck?: boolean;
   onStrictIpCheckChange?: (enabled: boolean) => void;
+  allowedCountries?: string[];
+  onAllowedCountriesChange?: (countries: string[]) => void;
 }
 
 const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
@@ -13,7 +36,12 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
   onChange,
   strictIpCheck = true,
   onStrictIpCheckChange,
+  allowedCountries = [],
+  onAllowedCountriesChange,
 }) => {
+  const [customCountryInput, setCustomCountryInput] = useState('');
+  const [geoRestricted, setGeoRestricted] = useState(allowedCountries.length > 0);
+  const showCountryList = geoRestricted || allowedCountries.length > 0;
   const options: Array<{
     id: 'all' | 'vendors_only';
     title: string;
@@ -158,6 +186,155 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
               }`}
             />
           </button>
+        </div>
+      )}
+
+      {onAllowedCountriesChange && (
+        <div className="p-4 rounded-2xl border-2 border-navy/20 bg-white space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center border-2 shrink-0 ${
+                  showCountryList
+                    ? 'bg-violet text-white border-navy'
+                    : 'bg-periwinkle text-navy-light border-navy/20'
+                }`}
+              >
+                <MapPin className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="font-outfit font-bold text-sm text-navy">
+                  Allowed Countries (IP Geo Restriction)
+                </p>
+                <p className="font-jakarta text-xs text-navy-light">
+                  Restrict survey access by visitor IP country. Outside visitors get Security Terminated.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setGeoRestricted(false);
+                  onAllowedCountriesChange([]);
+                }}
+                className={`px-3 py-1.5 rounded-xl border-2 font-jakarta text-xs font-semibold transition-all ${
+                  !showCountryList
+                    ? 'bg-violet text-white border-navy shadow-hard'
+                    : 'bg-periwinkle/50 text-navy border-navy/20 hover:border-navy'
+                }`}
+              >
+                All Countries
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setGeoRestricted(true);
+                  if (allowedCountries.length === 0) {
+                    onAllowedCountriesChange(['US']);
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-xl border-2 font-jakarta text-xs font-semibold transition-all ${
+                  showCountryList
+                    ? 'bg-navy text-yellow border-navy shadow-hard'
+                    : 'bg-periwinkle/50 text-navy border-navy/20 hover:border-navy'
+                }`}
+              >
+                Specific Countries
+              </button>
+            </div>
+          </div>
+
+          {showCountryList && (
+            <div className="pt-3 border-t border-navy/10 space-y-3">
+              <div className="flex flex-wrap gap-2">
+                {PRESET_COUNTRIES.map((c) => {
+                  const active = allowedCountries.includes(c.code);
+                  return (
+                    <button
+                      key={c.code}
+                      type="button"
+                      onClick={() => {
+                        if (active) {
+                          const next = allowedCountries.filter((x) => x !== c.code);
+                          onAllowedCountriesChange(next);
+                        } else {
+                          onAllowedCountriesChange([...allowedCountries, c.code]);
+                        }
+                      }}
+                      className={`px-3 py-1.5 rounded-xl border-2 font-jakarta text-xs font-semibold flex items-center gap-1.5 transition-all ${
+                        active
+                          ? 'bg-violet text-white border-navy shadow-[2px_2px_0_#1E293B]'
+                          : 'bg-periwinkle/40 text-navy border-navy/15 hover:border-violet'
+                      }`}
+                    >
+                      <span className="font-mono font-bold">{c.code}</span>
+                      <span>{c.name}</span>
+                      {active && <Check className="w-3 h-3" />}
+                    </button>
+                  );
+                })}
+
+                {allowedCountries
+                  .filter((code) => !PRESET_COUNTRIES.some((p) => p.code === code))
+                  .map((customCode) => (
+                    <button
+                      key={customCode}
+                      type="button"
+                      onClick={() =>
+                        onAllowedCountriesChange(allowedCountries.filter((x) => x !== customCode))
+                      }
+                      className="px-3 py-1.5 rounded-xl border-2 bg-violet text-white border-navy font-mono text-xs font-bold flex items-center gap-1.5"
+                    >
+                      {customCode}
+                      <X className="w-3 h-3" />
+                    </button>
+                  ))}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={2}
+                  value={customCountryInput}
+                  onChange={(e) => setCustomCountryInput(e.target.value.toUpperCase())}
+                  placeholder="ISO code (e.g. NZ, IE, PH)"
+                  className="px-3 py-1.5 bg-white border-2 border-navy/25 rounded-xl font-mono text-xs text-navy uppercase w-48 focus:outline-none focus:border-violet"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const code = customCountryInput.trim().toUpperCase();
+                    if (/^[A-Z]{2}$/.test(code) && !allowedCountries.includes(code)) {
+                      onAllowedCountriesChange([...allowedCountries, code]);
+                      setCustomCountryInput('');
+                    }
+                  }}
+                  className="px-3 py-1.5 rounded-xl border-2 border-navy bg-yellow text-navy font-jakarta text-xs font-bold flex items-center gap-1 hover:opacity-90"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Country Code
+                </button>
+              </div>
+
+              <p className="font-jakarta text-xs text-navy-light">
+                {allowedCountries.length > 0 ? (
+                  <>
+                    Allowed IP countries:{' '}
+                    <span className="font-mono font-bold text-violet">
+                      {allowedCountries.join(', ')}
+                    </span>
+                    . Everyone else receives a <strong>Security Terminated</strong> redirect.
+                  </>
+                ) : (
+                  <span className="text-pink font-semibold">
+                    No country selected — select at least one country or click "All Countries".
+                  </span>
+                )}
+              </p>
+            </div>
+          )}
         </div>
       )}
     </div>

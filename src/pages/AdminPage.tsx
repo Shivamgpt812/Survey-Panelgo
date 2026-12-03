@@ -146,6 +146,7 @@ const AdminPage: React.FC = () => {
     status: 'active' as 'active' | 'inactive',
     visibility: 'all' as 'all' | 'vendors_only',
     strictIpCheck: true,
+    allowedCountries: [] as string[],
     category: 'Technology',
     difficulty: 'easy' as 'easy' | 'medium' | 'hard',
     targetPanel: 'all' as string,
@@ -286,6 +287,7 @@ const AdminPage: React.FC = () => {
       status: survey.status,
       visibility: survey.visibility || 'all',
       strictIpCheck: survey.strictIpCheck !== false,
+      allowedCountries: survey.allowedCountries || [],
       category: survey.category || 'Technology',
       difficulty: survey.difficulty || 'easy',
       targetPanel: survey.targetPanel || 'all',
@@ -1064,6 +1066,11 @@ const AdminPage: React.FC = () => {
                         <PlayfulBadge variant={survey.visibility === 'vendors_only' ? 'yellow' : 'violet'} size="sm">
                           {survey.visibility === 'vendors_only' ? 'Vendors Only' : 'All Users'}
                         </PlayfulBadge>
+                        {survey.allowedCountries && survey.allowedCountries.length > 0 && (
+                          <PlayfulBadge variant="gray" size="sm">
+                            Geo: {survey.allowedCountries.join(', ')}
+                          </PlayfulBadge>
+                        )}
                       </div>
                       <div className="flex gap-1">
                         <button
@@ -1308,6 +1315,10 @@ const AdminPage: React.FC = () => {
                       onChange={(visibility) => setFormData({ ...formData, visibility })}
                       strictIpCheck={formData.strictIpCheck}
                       onStrictIpCheckChange={(strictIpCheck) => setFormData({ ...formData, strictIpCheck })}
+                      allowedCountries={formData.allowedCountries}
+                      onAllowedCountriesChange={(allowedCountries) =>
+                        setFormData({ ...formData, allowedCountries })
+                      }
                     />
                   </div>
                 </PlayfulCard>

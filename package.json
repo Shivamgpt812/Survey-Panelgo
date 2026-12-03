@@ -55,6 +55,7 @@
     "express": "^4.21.2",
     "file-saver": "^2.0.5",
     "framer-motion": "^12.38.0",
+    "geoip-country": "^5.0.202612021827",
     "google-auth-library": "^10.6.2",
     "http-proxy-middleware": "^3.0.5",
     "input-otp": "^1.4.2",

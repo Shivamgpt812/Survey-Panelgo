@@ -34,6 +34,7 @@ const initialFormState = {
   status: 'active' as 'active' | 'inactive',
   visibility: 'all' as 'all' | 'vendors_only',
   strictIpCheck: true,
+  allowedCountries: [] as string[],
   category: 'Technology',
   difficulty: 'easy' as 'easy' | 'medium' | 'hard',
   targetPanel: 'all' as string,
@@ -346,12 +347,16 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
               </div>
             </div>
 
-            {/* Visibility & Duplicate IP Protection */}
+            {/* Visibility, Geo & Duplicate IP Protection */}
             <SurveyVisibilitySelector
               value={formData.visibility}
               onChange={(visibility) => setFormData({ ...formData, visibility })}
               strictIpCheck={formData.strictIpCheck}
               onStrictIpCheckChange={(strictIpCheck) => setFormData({ ...formData, strictIpCheck })}
+              allowedCountries={formData.allowedCountries}
+              onAllowedCountriesChange={(allowedCountries) =>
+                setFormData({ ...formData, allowedCountries })
+              }
             />
 
             {/* Target Panel & Audience Targeting */}
