@@ -32,6 +32,8 @@ const surveySchema = new mongoose.Schema(
     pointsReward: { type: Number, required: true },
     timeEstimate: { type: Number, required: true },
     status: { type: String, enum: ['active', 'inactive'], required: true },
+    visibility: { type: String, enum: ['all', 'vendors_only'], default: 'all' },
+    strictIpCheck: { type: Boolean, default: true },
     category: { type: String, required: true },
     difficulty: { type: String, enum: ['easy', 'medium', 'hard'], required: true },
     targetPanel: { type: String, default: 'all' },

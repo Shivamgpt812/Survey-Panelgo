@@ -55,6 +55,7 @@ import RedirectAnalytics from '@/components/admin/RedirectAnalytics';
 import RegisteredUsersTab from '@/components/admin/RegisteredUsersTab';
 import SubAdminsTab from '@/components/admin/SubAdminsTab';
 import CreateSurveyTab from '@/components/admin/CreateSurveyTab';
+import SurveyVisibilitySelector from '@/components/admin/SurveyVisibilitySelector';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
 import {
   LineChart,
@@ -143,6 +144,8 @@ const AdminPage: React.FC = () => {
     pointsReward: 50,
     timeEstimate: 5,
     status: 'active' as 'active' | 'inactive',
+    visibility: 'all' as 'all' | 'vendors_only',
+    strictIpCheck: true,
     category: 'Technology',
     difficulty: 'easy' as 'easy' | 'medium' | 'hard',
     targetPanel: 'all' as string,
@@ -255,6 +258,22 @@ const AdminPage: React.FC = () => {
     }
   };
 
+  const handleClearIpLocks = async (survey: Survey) => {
+    if (!token) return;
+    try {
+      const res = await apiDelete<{ ok: boolean; cleared: number }>(
+        `/api/surveys/${survey.id}/ip-locks`,
+        token
+      );
+      addToast(
+        `Cleared ${res.cleared} tracked IP record(s) for "${survey.title}"`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Failed to clear IP locks', 'error');
+    }
+  };
+
   const handleStartEdit = (survey: Survey) => {
     setEditingSurveyId(survey.id);
     setFormData({
@@ -265,6 +284,8 @@ const AdminPage: React.FC = () => {
       pointsReward: survey.pointsReward,
       timeEstimate: survey.timeEstimate,
       status: survey.status,
+      visibility: survey.visibility || 'all',
+      strictIpCheck: survey.strictIpCheck !== false,
       category: survey.category || 'Technology',
       difficulty: survey.difficulty || 'easy',
       targetPanel: survey.targetPanel || 'all',
@@ -1036,9 +1057,14 @@ const AdminPage: React.FC = () => {
                 {surveys.map((survey) => (
                   <PlayfulCard key={survey.id} className="p-5">
                     <div className="flex items-start justify-between mb-3">
-                      <PlayfulBadge variant={survey.status === 'active' ? 'green' : 'pink'} size="sm">
-                        {survey.status}
-                      </PlayfulBadge>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <PlayfulBadge variant={survey.status === 'active' ? 'green' : 'pink'} size="sm">
+                          {survey.status}
+                        </PlayfulBadge>
+                        <PlayfulBadge variant={survey.visibility === 'vendors_only' ? 'yellow' : 'violet'} size="sm">
+                          {survey.visibility === 'vendors_only' ? 'Vendors Only' : 'All Users'}
+                        </PlayfulBadge>
+                      </div>
                       <div className="flex gap-1">
                         <button
                           onClick={() => handleToggleSurveyStatus(survey)}
@@ -1050,6 +1076,13 @@ const AdminPage: React.FC = () => {
                           ) : (
                             <Play className="w-4 h-4 text-navy" />
                           )}
+                        </button>
+                        <button
+                          onClick={() => handleClearIpLocks(survey)}
+                          className="p-2 hover:bg-yellow/30 rounded-xl transition-colors"
+                          title="Clear IP Locks (Allow repeat attempts for this survey)"
+                        >
+                          <ShieldAlert className="w-4 h-4 text-navy" />
                         </button>
                         <button
                           onClick={() => handleStartEdit(survey)}
@@ -1269,6 +1302,13 @@ const AdminPage: React.FC = () => {
                         />
                       </div>
                     </div>
+
+                    <SurveyVisibilitySelector
+                      value={formData.visibility}
+                      onChange={(visibility) => setFormData({ ...formData, visibility })}
+                      strictIpCheck={formData.strictIpCheck}
+                      onStrictIpCheckChange={(strictIpCheck) => setFormData({ ...formData, strictIpCheck })}
+                    />
                   </div>
                 </PlayfulCard>
 

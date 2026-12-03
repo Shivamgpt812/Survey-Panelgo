@@ -16,6 +16,7 @@ import type { Survey, User, Vendor } from '@/types';
 import { validatePreScreener, type PreScreenerAnswer } from '@/lib/preScreenerValidation';
 import { apiGet, apiPost, API_BASE_URL } from '@/lib/api';
 import { clearVendorSession, getVendorPid, getVendorSession, storeVendorSession } from '@/lib/vendorSession';
+import { checkSurveyIpEntry, saveSurveyEntryToken } from '@/lib/surveyIpGuard';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 import { useToast } from '@/hooks/useToast';
 import { getStoredToken, useAuth } from '@/hooks/useAuth';
@@ -75,6 +76,9 @@ const PreScreenerPage: React.FC = () => {
   const [vendorId, setVendorId] = useState<string | null>(effectiveVendorId || null);
   const [vendor, setVendor] = useState<Vendor | undefined>(undefined);
   const [vendorReady, setVendorReady] = useState(!effectiveVendorId);
+  const [ipCheckReady, setIpCheckReady] = useState(false);
+  const [ipAllowed, setIpAllowed] = useState(false);
+  const ipEntryTokenRef = useRef<string>('');
   const sessionRegPromiseRef = useRef<Promise<void> | null>(null);
 
   const getEffectiveProjectPid = () => {
@@ -136,11 +140,12 @@ const PreScreenerPage: React.FC = () => {
       setLoadingSurvey(false);
       return;
     }
-    void apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}`)
+    const vendorQuery = effectiveVendorId ? `?vendor=${encodeURIComponent(effectiveVendorId)}` : '';
+    void apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}${vendorQuery}`, getStoredToken())
       .then((d) => setSurvey(d.survey))
       .catch(() => setSurvey(undefined))
       .finally(() => setLoadingSurvey(false));
-  }, [surveyId]);
+  }, [surveyId, effectiveVendorId]);
 
   // Load vendor session on mount and register UID session with backend
   useEffect(() => {
@@ -191,20 +196,67 @@ const PreScreenerPage: React.FC = () => {
     };
   }, [effectiveVendorId, uid, vendorPid, surveyId]);
 
+  // Verify IP uniqueness on survey entry before allowing pre-screener / external redirect
+  useEffect(() => {
+    if (!survey || loadingSurvey || !vendorReady) return;
+    if (survey.isExternal && (!uid || uid.trim() === '')) {
+      setIpCheckReady(true);
+      setIpAllowed(false);
+      return;
+    }
+
+    let active = true;
+    const effectiveUid = uid || (user?.id ? String(user.id) : '');
+    void checkSurveyIpEntry({
+      surveyId: survey.id,
+      stage: 'precheck',
+      vendorId: effectiveVendorId,
+      uid: effectiveUid,
+      pid: vendorPid,
+      authToken: getStoredToken(),
+    })
+      .then((res) => {
+        if (!active) return;
+        if (!res.allowed) {
+          setIpAllowed(false);
+          setIpCheckReady(true);
+          if (res.hasVendorRedirect && res.redirectUrl) {
+            window.location.href = res.redirectUrl;
+          } else {
+            navigate('/survey-result/security', { replace: true });
+          }
+          return;
+        }
+        ipEntryTokenRef.current = res.entryToken || '';
+        setIpAllowed(true);
+        setIpCheckReady(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        // Fail open only on transient network error so legitimate traffic isn't stranded
+        setIpAllowed(true);
+        setIpCheckReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [survey, loadingSurvey, vendorReady, effectiveVendorId, uid, vendorPid, user?.id, navigate]);
+
   // Start tracking for non-vendor users when survey loads
   useEffect(() => {
-    if (survey && surveyId && !effectiveVendorId && !vendor && !trackingData) {
+    if (survey && surveyId && ipCheckReady && ipAllowed && !effectiveVendorId && !vendor && !trackingData) {
       console.log('Starting tracking for pre-screener survey:', survey.title);
       startTracking().catch(error => {
         console.error('Failed to start tracking:', error);
       });
     }
-  }, [survey, surveyId, effectiveVendorId, vendor, trackingData]);
+  }, [survey, surveyId, ipCheckReady, ipAllowed, effectiveVendorId, vendor, trackingData]);
 
   const preScreenerQuestions = survey?.preScreener || [];
 
   useEffect(() => {
-    if (!survey || loadingSurvey || !vendorReady) return;
+    if (!survey || loadingSurvey || !vendorReady || !ipCheckReady || !ipAllowed) return;
     if ((survey.preScreener?.length ?? 0) > 0) return;
 
     // Require UID for external surveys before redirecting anywhere
@@ -219,6 +271,7 @@ const PreScreenerPage: React.FC = () => {
       await ensureSessionRegistered();
 
       if (!survey.isExternal) {
+        saveSurveyEntryToken(survey.id, ipEntryTokenRef.current);
         if (vendorId) {
           const params = new URLSearchParams({ vendorId });
           if (effectiveUid) params.set('uid', effectiveUid);
@@ -261,7 +314,7 @@ const PreScreenerPage: React.FC = () => {
       navigateToDashboard();
     };
     void run();
-  }, [survey, loadingSurvey, vendorReady, vendorId, vendor, navigate, user?.id, uid, vendorPid]);
+  }, [survey, loadingSurvey, vendorReady, ipCheckReady, ipAllowed, vendorId, vendor, navigate, user?.id, uid, vendorPid]);
 
   // Auto-redirect for failed attempts
   useEffect(() => {
@@ -288,7 +341,7 @@ const PreScreenerPage: React.FC = () => {
     }
   }, [result, vendor, vendorId, survey?.id, surveyId, trackingData, completeTracking, navigate, uid, user?.id, vendorPid]);
 
-  if (loadingSurvey) {
+  if (loadingSurvey || !vendorReady || (survey && !(survey.isExternal && (!uid || uid.trim() === '')) && (!ipCheckReady || !ipAllowed))) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-periwinkle">
         <div className="w-10 h-10 border-4 border-violet border-t-transparent rounded-full animate-spin" />
@@ -491,6 +544,7 @@ const PreScreenerPage: React.FC = () => {
       await ensureSessionRegistered();
 
       if (!survey!.isExternal) {
+        saveSurveyEntryToken(survey!.id, ipEntryTokenRef.current);
         // Internal survey: navigate straight into the internal survey with vendorId & uid
         // Do NOT mark response as 'complete' before they finish answering the survey questions
         const params = new URLSearchParams({ vendorId });
@@ -537,6 +591,7 @@ const PreScreenerPage: React.FC = () => {
       });
       setTimeout(() => {
         if (!survey!.isExternal) {
+          saveSurveyEntryToken(survey!.id, ipEntryTokenRef.current);
           console.log('Navigating to internal survey:', `/survey/${survey!.id}/take`);
           navigate(`/survey/${survey!.id}/take`);
         } else if (survey!.link) {

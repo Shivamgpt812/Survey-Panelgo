@@ -34,7 +34,8 @@ const VendorEntryPage: React.FC = () => {
       }
 
       try {
-        const { survey } = await apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}`);
+        const vendorQuery = vendorId ? `?vendor=${encodeURIComponent(vendorId)}` : '';
+        const { survey } = await apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}${vendorQuery}`);
         if (cancelled || !survey) {
           addToast('Invalid survey link', 'error');
           navigate('/');

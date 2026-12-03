@@ -770,7 +770,7 @@ const SubAdminDashboardPage: React.FC = () => {
                       <option value="">Choose active survey...</option>
                       {surveys.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.title} ({s.pointsReward} pts)
+                          {s.title} ({s.pointsReward} pts) {s.visibility === 'vendors_only' ? '• Vendors Only' : '• All Users'}
                         </option>
                       ))}
                     </select>

@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { PlayfulCard, PlayfulButton } from '@/components/ui/playful';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
+import SurveyVisibilitySelector from '@/components/admin/SurveyVisibilitySelector';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
@@ -31,6 +32,8 @@ const initialFormState = {
   pointsReward: 50,
   timeEstimate: 5,
   status: 'active' as 'active' | 'inactive',
+  visibility: 'all' as 'all' | 'vendors_only',
+  strictIpCheck: true,
   category: 'Technology',
   difficulty: 'easy' as 'easy' | 'medium' | 'hard',
   targetPanel: 'all' as string,
@@ -342,6 +345,14 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
                 </select>
               </div>
             </div>
+
+            {/* Visibility & Duplicate IP Protection */}
+            <SurveyVisibilitySelector
+              value={formData.visibility}
+              onChange={(visibility) => setFormData({ ...formData, visibility })}
+              strictIpCheck={formData.strictIpCheck}
+              onStrictIpCheckChange={(strictIpCheck) => setFormData({ ...formData, strictIpCheck })}
+            />
 
             {/* Target Panel & Audience Targeting */}
             <div className="pt-4 border-t-2 border-navy/10 space-y-3">

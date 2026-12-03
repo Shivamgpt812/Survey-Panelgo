@@ -10,6 +10,7 @@ import { useToast } from '@/hooks/useToast';
 import { getStoredToken, useAuth } from '@/hooks/useAuth';
 import { useSurveyTracker } from '@/components/SurveyTracker';
 import { getVendorPid, getVendorSession, getVendorUid, storeVendorSession } from '@/lib/vendorSession';
+import { checkSurveyIpEntry } from '@/lib/surveyIpGuard';
 import { resolveExternalSurveyLink } from '@/lib/urlUtils';
 import confetti from 'canvas-confetti';
 
@@ -40,7 +41,7 @@ const InternalSurveyPage: React.FC = () => {
     ''
   ).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   const { addToast } = useToast();
-  const { refreshUser } = useAuth();
+  const { refreshUser, user } = useAuth();
 
   console.log('=== INTERNAL SURVEY PAGE DEBUG ===');
   console.log('Survey ID from URL:', surveyId);
@@ -51,6 +52,8 @@ const InternalSurveyPage: React.FC = () => {
   const [survey, setSurvey] = useState<Survey | undefined>(undefined);
   const [vendor, setVendor] = useState<Vendor | undefined>(undefined);
   const [loading, setLoading] = useState(true);
+  const [ipCheckReady, setIpCheckReady] = useState(false);
+  const [ipAllowed, setIpAllowed] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string | number>>({});
   const [currentStep, setCurrentStep] = useState(0);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -86,7 +89,8 @@ const InternalSurveyPage: React.FC = () => {
       return;
     }
     console.log('Loading survey with ID:', surveyId);
-    void apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}`, getStoredToken())
+    const vendorQuery = vendorId ? `?vendor=${encodeURIComponent(vendorId)}` : '';
+    void apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}${vendorQuery}`, getStoredToken())
       .then((d) => {
         console.log('Survey loaded successfully:', d.survey);
         console.log('Survey questions count:', d.survey.questions?.length || 0);
@@ -100,15 +104,54 @@ const InternalSurveyPage: React.FC = () => {
       .finally(() => setLoading(false));
   }, [surveyId]);
 
+  // Verify IP uniqueness before allowing survey participation
+  useEffect(() => {
+    if (!survey || loading) return;
+    let active = true;
+    const effectiveUid = vendorUid || (user?.id ? String(user.id) : '');
+    void checkSurveyIpEntry({
+      surveyId: survey.id,
+      stage: 'take',
+      vendorId,
+      uid: effectiveUid,
+      pid: vendorPid,
+      authToken: getStoredToken(),
+    })
+      .then((res) => {
+        if (!active) return;
+        if (!res.allowed) {
+          setIpAllowed(false);
+          setIpCheckReady(true);
+          if (res.hasVendorRedirect && res.redirectUrl) {
+            window.location.href = res.redirectUrl;
+          } else {
+            navigate('/survey-result/security', { replace: true });
+          }
+          return;
+        }
+        setIpAllowed(true);
+        setIpCheckReady(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        setIpAllowed(true);
+        setIpCheckReady(true);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [survey, loading, vendorId, vendorUid, vendorPid, user?.id, navigate]);
+
   // Start tracking for non-vendor users when survey loads
   useEffect(() => {
-    if (survey && surveyId && !vendorId && !trackingData) {
+    if (survey && surveyId && ipCheckReady && ipAllowed && !vendorId && !trackingData) {
       console.log('Starting tracking for survey:', survey.title);
       startTracking().catch(error => {
         console.error('Failed to start tracking:', error);
       });
     }
-  }, [survey, surveyId, vendorId, trackingData]); // Removed startTracking from dependencies
+  }, [survey, surveyId, ipCheckReady, ipAllowed, vendorId, trackingData]); // Removed startTracking from dependencies
 
   // Prevent multiple tracking starts
   const [trackingStarted, setTrackingStarted] = useState(false);
@@ -118,7 +161,7 @@ const InternalSurveyPage: React.FC = () => {
     }
   }, [trackingData, trackingStarted]);
 
-  if (loading) {
+  if (loading || (survey && (!ipCheckReady || !ipAllowed))) {
     console.log('Still loading survey...');
     return (
       <div className="min-h-screen flex items-center justify-center bg-periwinkle">

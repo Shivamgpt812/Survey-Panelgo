@@ -4,9 +4,15 @@ import cors from 'cors';
 import bcrypt from 'bcryptjs';
 import mongoose from 'mongoose';
 import path from 'path';
+import crypto from 'crypto';
 import { connectDb } from './db.js';
 import { signToken } from './lib/auth.js';
 import { getClientIp } from './lib/clientIp.js';
+import {
+  isPlaceholderToken,
+  extractPidFromSurveyDoc,
+  buildVendorRedirectUrl,
+} from './lib/vendorRedirect.js';
 import { User } from './models/User.js';
 import { Survey } from './models/Survey.js';
 import { Reward } from './models/Reward.js';
@@ -16,6 +22,7 @@ import { ActivityLog } from './models/ActivityLog.js';
 import { SurveyTracking } from './models/SurveyTracking.js';
 import { SurveyRedirectLogs } from './models/SurveyRedirectLogs.js';
 import { SurveySession } from './models/SurveySession.js';
+import { SurveyIpAttempt } from './models/SurveyIpAttempt.js';
 import { OtpVerification } from './models/OtpVerification.js';
 import { sendOtpEmail, sendPasswordResetEmail } from './lib/mailer.js';
 import { preScreenerTemplates } from './preScreenerTemplates.js';
@@ -727,10 +734,13 @@ app.get('/api/pre-screener-templates', (_req, res) => {
 // ---------- Surveys ----------
 app.get('/api/surveys', optionalAuth, async (req: AuthedRequest, res) => {
   try {
-    const isAdmin = req.user?.role === 'admin';
-    const list = isAdmin
+    const isManager = req.user?.role === 'admin' || req.user?.role === 'subadmin';
+    const list = isManager
       ? await Survey.find().sort({ createdAt: -1 })
-      : await Survey.find({ status: 'active' }).sort({ createdAt: -1 });
+      : await Survey.find({
+          status: 'active',
+          visibility: { $ne: 'vendors_only' },
+        }).sort({ createdAt: -1 });
     res.json({ surveys: list.map((s) => s.toJSON()) });
   } catch (e) {
     console.error(e);
@@ -750,8 +760,14 @@ app.get('/api/surveys/:id', optionalAuth, async (req: AuthedRequest, res) => {
       res.status(404).json({ error: 'Survey not found' });
       return;
     }
-    const isAdmin = req.user?.role === 'admin';
-    if (survey.status !== 'active' && !isAdmin) {
+    const isManager = req.user?.role === 'admin' || req.user?.role === 'subadmin';
+    if (survey.status !== 'active' && !isManager) {
+      res.status(404).json({ error: 'Survey not found' });
+      return;
+    }
+    const vendorParam = String(req.query.vendor || req.query.vendorId || '').trim();
+    const hasValidVendorParam = Boolean(vendorParam && mongoose.isValidObjectId(vendorParam));
+    if (survey.visibility === 'vendors_only' && !isManager && !hasValidVendorParam) {
       res.status(404).json({ error: 'Survey not found' });
       return;
     }
@@ -835,6 +851,153 @@ app.delete('/api/surveys/:id', requireAdmin, async (req, res) => {
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to delete survey' });
+  }
+});
+
+// Track & enforce unique IP per survey (blocks duplicate attempts with Security Terminated redirect)
+app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest, res) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      res.status(404).json({ error: 'Survey not found' });
+      return;
+    }
+
+    const survey: any = await Survey.findById(id).lean();
+    if (!survey) {
+      res.status(404).json({ error: 'Survey not found' });
+      return;
+    }
+
+    const isManager = req.user?.role === 'admin' || req.user?.role === 'subadmin';
+    if (survey.status !== 'active' && !isManager) {
+      res.status(404).json({ error: 'Survey not found' });
+      return;
+    }
+
+    const clientIp = getClientIp(req);
+    if (survey.strictIpCheck === false) {
+      res.json({ allowed: true, entryToken: '', ipAddress: clientIp, ipCheckDisabled: true });
+      return;
+    }
+
+    const { vendorId, uid, pid, entryToken } = (req.body || {}) as {
+      vendorId?: string;
+      uid?: string;
+      pid?: string;
+      entryToken?: string;
+    };
+
+    const sid = survey._id.toString();
+    const cleanVendorId = String(vendorId || '').trim();
+    const cleanUid = String(uid || req.user?._id?.toString() || '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .trim();
+
+    let existing = await SurveyIpAttempt.findOne({ surveyId: sid, ipAddress: clientIp });
+
+    if (!existing) {
+      const newEntryToken = crypto.randomUUID();
+      try {
+        await SurveyIpAttempt.create({
+          surveyId: sid,
+          ipAddress: clientIp,
+          source: cleanVendorId ? 'vendor' : 'panel',
+          vendorId: cleanVendorId,
+          uid: cleanUid,
+          entryToken: newEntryToken,
+        });
+        res.json({ allowed: true, entryToken: newEntryToken, ipAddress: clientIp });
+        return;
+      } catch (err: any) {
+        if (err?.code === 11000) {
+          existing = await SurveyIpAttempt.findOne({ surveyId: sid, ipAddress: clientIp });
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    // Same visit continuation (e.g. PreScreener -> InternalSurvey handoff or same-session refresh)
+    if (
+      existing &&
+      entryToken &&
+      existing.entryToken &&
+      String(entryToken).trim() === existing.entryToken
+    ) {
+      res.json({ allowed: true, entryToken: existing.entryToken, ipAddress: clientIp });
+      return;
+    }
+
+    // Duplicate IP detected for this survey -> Security Terminated (status 4)
+    let vendor: any = null;
+    if (cleanVendorId && mongoose.Types.ObjectId.isValid(cleanVendorId)) {
+      vendor = await Vendor.findById(cleanVendorId).lean();
+      if (!vendor) {
+        const { default: VendorLite } = await import('./vendor-lite/vendorModel.js').catch(() => ({
+          default: null,
+        }));
+        if (VendorLite) vendor = await VendorLite.findById(cleanVendorId).lean();
+      }
+    }
+
+    const rawPid = String(pid || '').trim();
+    const resolvedPid =
+      rawPid && !isPlaceholderToken(rawPid) ? rawPid : extractPidFromSurveyDoc(survey, sid);
+    const effectiveUid = cleanUid || existing?.uid || '';
+
+    let redirectUrl = '';
+    if (vendor) {
+      const rawVendorUrl =
+        vendor.security_terminated_url ||
+        vendor.redirectLinks?.securityTerminated ||
+        vendor.terminate_url ||
+        vendor.redirectLinks?.terminate ||
+        '';
+      if (rawVendorUrl) {
+        redirectUrl = buildVendorRedirectUrl(rawVendorUrl, effectiveUid, resolvedPid);
+      }
+    }
+
+    SurveyRedirectLogs.create({
+      pid: resolvedPid || sid,
+      uid: effectiveUid || 'anonymous',
+      status: 4,
+      statusText: 'Security Terminated',
+      ipAddress: clientIp,
+      userAgent: req.get('User-Agent') || 'Unknown',
+      vendorId: vendor ? String(vendor._id || vendor.id || '') : cleanVendorId,
+      surveyId: sid,
+    }).catch((err) => console.error('Error creating duplicate-IP redirect log:', err));
+
+    ActivityLog.create({
+      message: `Duplicate IP blocked (Security Terminated) on "${survey.title}" from ${clientIp}`,
+      type: 'warning',
+    }).catch((err) => console.error('Error logging duplicate-IP activity:', err));
+
+    res.json({
+      allowed: false,
+      securityTerminated: true,
+      ipAddress: clientIp,
+      pid: resolvedPid,
+      uid: effectiveUid,
+      hasVendorRedirect: Boolean(redirectUrl),
+      redirectUrl: redirectUrl || undefined,
+    });
+  } catch (e) {
+    console.error('Survey entry-check failed:', e);
+    res.status(500).json({ error: 'Failed to verify survey entry' });
+  }
+});
+
+app.delete('/api/surveys/:id/ip-locks', requireAdminOrSubAdmin, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await SurveyIpAttempt.deleteMany({ surveyId: id });
+    res.json({ ok: true, cleared: result.deletedCount || 0 });
+  } catch (e) {
+    console.error('Failed to clear survey IP locks:', e);
+    res.status(500).json({ error: 'Failed to clear IP locks' });
   }
 });
 
@@ -1436,14 +1599,6 @@ app.get('/api/survey-tracking', requireAdmin, async (_req: any, res) => {
 });
 
 // ---------- Survey Session Register (Vendor Flow) ----------
-function isPlaceholderToken(val: string): boolean {
-  const v = val.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-  return (
-    !v ||
-    /^(x{2,}\d*|\[.*|[\{%].*|###.*###|%%.*%%|your_?(?:user_?|project_?)?id|identifier|project_?id|auto_\d+)$/i.test(v)
-  );
-}
-
 app.post('/api/survey-session/register', async (req, res) => {
   try {
     const { surveyId, vendorId, uid, pid } = req.body;
@@ -1743,11 +1898,6 @@ app.get('/api/redirect', async (req, res) => {
       }
 
       if (vendorUrl) {
-        let finalVendorUrl = vendorUrl.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-        if (!/^https?:\/\//i.test(finalVendorUrl)) {
-          finalVendorUrl = `https://${finalVendorUrl}`;
-        }
-
         // Resolve PID in priority order:
         // 1. vendor_pid saved from entry vendor link
         // 2. incoming pid from external survey redirect (if real, non-AUTO, non-placeholder)
@@ -1762,29 +1912,7 @@ app.get('/api/redirect', async (req, res) => {
           if (mongoose.Types.ObjectId.isValid(sidStr)) {
             try {
               const linkedSurvey: any = await Survey.findById(sidStr).lean();
-              if (linkedSurvey) {
-                if (linkedSurvey.pid && !isPlaceholderToken(String(linkedSurvey.pid))) {
-                  resolvedPid = String(linkedSurvey.pid).trim();
-                } else if (linkedSurvey.link) {
-                  try {
-                    const extUrl = new URL(String(linkedSurvey.link).trim());
-                    const candidate =
-                      extUrl.searchParams.get('projectid') ||
-                      extUrl.searchParams.get('project_id') ||
-                      extUrl.searchParams.get('gid') ||
-                      extUrl.searchParams.get('pid') ||
-                      '';
-                    if (candidate && !isPlaceholderToken(candidate)) {
-                      resolvedPid = candidate.trim();
-                    }
-                  } catch {
-                    /* ignore invalid survey URL */
-                  }
-                }
-                if (!resolvedPid) {
-                  resolvedPid = sidStr;
-                }
-              }
+              resolvedPid = extractPidFromSurveyDoc(linkedSurvey, sidStr);
             } catch {
               resolvedPid = sidStr;
             }
@@ -1794,64 +1922,7 @@ app.get('/api/redirect', async (req, res) => {
         }
 
         const uidVal = String(surveySession.actual_user_id || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-
-        // Replace PID placeholders first (separate from UID placeholders)
-        const pidPlaceholderRegex = /\[#?(pid|prid|project_id|projectid)#?\]|\{(pid|prid|project_id|projectid)\}|###(PID|PRID|PROJECT_ID)###|%%(PID|PRID|PROJECT_ID)%%/gi;
-        const replacedPid = resolvedPid
-          ? finalVendorUrl.replace(pidPlaceholderRegex, encodeURIComponent(resolvedPid))
-          : finalVendorUrl;
-        const hadPidPlaceholder = replacedPid !== finalVendorUrl;
-        finalVendorUrl = replacedPid;
-
-        // Replace UID placeholders
-        const uidPlaceholderRegex = /\[#?(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|respondent_id|participant_id|value)#?\]|\{(identifier|uid|user_id|userid|id|rid|respid|click_id|clickid|respondent_id|participant_id|value)\}|###(UID|USER_ID|IDENTIFIER|RID)###|%%(UID|USER_ID|IDENTIFIER|RID)%%/gi;
-        const replacedUid = finalVendorUrl.replace(uidPlaceholderRegex, encodeURIComponent(uidVal));
-        const hadUidPlaceholder = replacedUid !== finalVendorUrl;
-        finalVendorUrl = replacedUid;
-
-        try {
-          const parsed = new URL(finalVendorUrl);
-
-          if (uidVal) {
-            const targetUidKeys = ['uid', 'user_id', 'userid', 'rid', 'respid', 'id', 'user', 'participant_id', 'respondent_id', 'subid'];
-            let foundUid = false;
-            for (const [actualKey, rawCur] of Array.from(parsed.searchParams.entries())) {
-              if (targetUidKeys.includes(actualKey.toLowerCase())) {
-                foundUid = true;
-                const cur = rawCur.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-                if (!cur || cur === uidVal || isPlaceholderToken(cur) || !hadUidPlaceholder) {
-                  parsed.searchParams.set(actualKey, uidVal);
-                } else {
-                  parsed.searchParams.set(actualKey, cur);
-                }
-              }
-            }
-            if (!foundUid && !hadUidPlaceholder) {
-              parsed.searchParams.set('uid', uidVal);
-            }
-          }
-
-          if (resolvedPid) {
-            const targetPidKeys = ['pid', 'prid', 'project_id', 'projectid'];
-            for (const [actualKey, rawCur] of Array.from(parsed.searchParams.entries())) {
-              if (targetPidKeys.includes(actualKey.toLowerCase())) {
-                const cur = rawCur.replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-                if (!cur || cur === resolvedPid || isPlaceholderToken(cur) || hadPidPlaceholder) {
-                  parsed.searchParams.set(actualKey, resolvedPid);
-                }
-              }
-            }
-          }
-
-          finalVendorUrl = parsed.toString();
-        } catch {
-          if (!hadUidPlaceholder && uidVal) {
-            finalVendorUrl = finalVendorUrl.replace(/\[identifier\]/gi, encodeURIComponent(uidVal));
-          }
-          if (!hadPidPlaceholder && resolvedPid) {
-            finalVendorUrl = finalVendorUrl.replace(/PROJECT_ID/gi, encodeURIComponent(resolvedPid));
-          }
-        }
+        const finalVendorUrl = buildVendorRedirectUrl(vendorUrl, uidVal, resolvedPid);
 
         console.log("🚀 Vendor redirect from session:", {
           statusCode,

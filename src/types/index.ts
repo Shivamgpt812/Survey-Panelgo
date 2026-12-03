@@ -44,6 +44,8 @@ export interface Survey {
   pointsReward: number;
   timeEstimate: number;
   status: "active" | "inactive";
+  visibility?: "all" | "vendors_only";
+  strictIpCheck?: boolean;
   category: string;
   difficulty: "easy" | "medium" | "hard";
   targetPanel?: 'all' | 'b2b' | 'b2c' | 'patients-carers' | 'healthcare-professionals' | string;
