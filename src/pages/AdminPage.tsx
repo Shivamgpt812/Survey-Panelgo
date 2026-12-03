@@ -307,6 +307,7 @@ const AdminPage: React.FC = () => {
         `/api/surveys/${editingSurveyId}`,
         {
           ...formData,
+          pointsReward: formData.visibility === 'vendors_only' ? 0 : formData.pointsReward,
           preScreener: selectedPreScreeners,
           questions: formData.isExternal ? undefined : internalQuestions,
         },
@@ -1118,10 +1119,12 @@ const AdminPage: React.FC = () => {
                         <Clock className="w-4 h-4 text-navy-light" />
                         <span className="font-mono text-xs text-navy-light">{survey.timeEstimate}m</span>
                       </div>
-                      <div className="flex items-center gap-1">
-                        <Coins className="w-4 h-4 text-violet" />
-                        <span className="font-mono text-xs font-bold text-violet">{survey.pointsReward}</span>
-                      </div>
+                      {survey.visibility !== 'vendors_only' && (
+                        <div className="flex items-center gap-1">
+                          <Coins className="w-4 h-4 text-violet" />
+                          <span className="font-mono text-xs font-bold text-violet">{survey.pointsReward}</span>
+                        </div>
+                      )}
                       <div className="flex items-center gap-1">
                         <FileText className="w-4 h-4 text-navy-light" />
                         <span className="font-mono text-xs text-navy-light">{survey.isExternal ? 'External' : 'Internal'}</span>
@@ -1283,19 +1286,21 @@ const AdminPage: React.FC = () => {
                       />
                     </div>
 
-                    <div className="grid sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
-                          Points Reward *
-                        </label>
-                        <input
-                          type="number"
-                          value={formData.pointsReward}
-                          onChange={(e) => setFormData({ ...formData, pointsReward: Number(e.target.value) })}
-                          className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
-                          required
-                        />
-                      </div>
+                    <div className={`grid ${formData.visibility === 'vendors_only' ? 'sm:grid-cols-1' : 'sm:grid-cols-2'} gap-4`}>
+                      {formData.visibility !== 'vendors_only' && (
+                        <div>
+                          <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                            Points Reward *
+                          </label>
+                          <input
+                            type="number"
+                            value={formData.pointsReward}
+                            onChange={(e) => setFormData({ ...formData, pointsReward: Number(e.target.value) })}
+                            className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
+                            required
+                          />
+                        </div>
+                      )}
                       <div>
                         <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
                           Time Estimate (min) *

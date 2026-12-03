@@ -235,11 +235,13 @@ const InternalSurveyPage: React.FC = () => {
             You've successfully completed the <span className="font-bold text-navy">{survey.title}</span>.
           </p>
 
-          <div className="flex items-center justify-center gap-2 mb-8 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
-            <Coins className="w-8 h-8 text-violet" />
-            <span className="font-outfit font-bold text-3xl text-violet">+{survey.pointsReward}</span>
-            <span className="font-jakarta text-navy-light">points earned</span>
-          </div>
+          {!(vendorId || survey.visibility === 'vendors_only') && (
+            <div className="flex items-center justify-center gap-2 mb-8 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
+              <Coins className="w-8 h-8 text-violet" />
+              <span className="font-outfit font-bold text-3xl text-violet">+{survey.pointsReward}</span>
+              <span className="font-jakarta text-navy-light">points earned</span>
+            </div>
+          )}
 
           <PlayfulButton variant="primary" className="w-full" onClick={() => navigate('/dashboard')}>
             Back to Dashboard
@@ -447,11 +449,13 @@ const InternalSurveyPage: React.FC = () => {
             You've successfully completed the <span className="font-bold text-navy">{survey.title}</span>.
           </p>
 
-          <div className="flex items-center justify-center gap-2 mb-8 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
-            <Coins className="w-8 h-8 text-violet" />
-            <span className="font-outfit font-bold text-3xl text-violet">+{survey.pointsReward}</span>
-            <span className="font-jakarta text-navy-light">points earned</span>
-          </div>
+          {!(vendorId || survey.visibility === 'vendors_only') && (
+            <div className="flex items-center justify-center gap-2 mb-8 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
+              <Coins className="w-8 h-8 text-violet" />
+              <span className="font-outfit font-bold text-3xl text-violet">+{survey.pointsReward}</span>
+              <span className="font-jakarta text-navy-light">points earned</span>
+            </div>
+          )}
 
           <PlayfulButton variant="primary" className="w-full" onClick={() => navigate('/dashboard')}>
             Back to Dashboard
@@ -488,10 +492,14 @@ const InternalSurveyPage: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-2 px-3 py-2 bg-yellow border-2 border-navy rounded-pill shrink-0">
-            <Coins className="w-4 h-4 text-navy" />
-            <span className="font-outfit font-bold text-sm text-navy">{survey.pointsReward} pts</span>
-          </div>
+          {!(vendorId || survey.visibility === 'vendors_only') ? (
+            <div className="flex items-center gap-2 px-3 py-2 bg-yellow border-2 border-navy rounded-pill shrink-0">
+              <Coins className="w-4 h-4 text-navy" />
+              <span className="font-outfit font-bold text-sm text-navy">{survey.pointsReward} pts</span>
+            </div>
+          ) : (
+            <div className="w-20 shrink-0" />
+          )}
         </div>
       </nav>
 

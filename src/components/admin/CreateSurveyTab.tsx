@@ -166,6 +166,7 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
         '/api/surveys',
         {
           ...formData,
+          pointsReward: formData.visibility === 'vendors_only' ? 0 : formData.pointsReward,
           isNew: true,
           preScreener: selectedPreScreeners,
           questions: formData.isExternal ? undefined : internalQuestions,
@@ -269,20 +270,22 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
               </div>
             )}
 
-            <div className="grid sm:grid-cols-2 gap-4">
-              <div>
-                <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
-                  Points Reward *
-                </label>
-                <input
-                  type="number"
-                  value={formData.pointsReward}
-                  onChange={(e) => setFormData({ ...formData, pointsReward: Number(e.target.value) })}
-                  min={1}
-                  className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
-                  required
-                />
-              </div>
+            <div className={`grid ${formData.visibility === 'vendors_only' ? 'sm:grid-cols-1' : 'sm:grid-cols-2'} gap-4`}>
+              {formData.visibility !== 'vendors_only' && (
+                <div>
+                  <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                    Points Reward *
+                  </label>
+                  <input
+                    type="number"
+                    value={formData.pointsReward}
+                    onChange={(e) => setFormData({ ...formData, pointsReward: Number(e.target.value) })}
+                    min={1}
+                    className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
+                    required
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="font-outfit font-semibold text-sm text-navy mb-2 block">

@@ -621,6 +621,8 @@ const PreScreenerPage: React.FC = () => {
     }
   };
 
+  const hidePointsReward = Boolean(vendorId || survey.visibility === 'vendors_only');
+
   // Render celebration screen
   if (showCelebration) {
     return (
@@ -637,28 +639,38 @@ const PreScreenerPage: React.FC = () => {
               <IconCircle variant="yellow" size="xl" className="animate-pulse-soft">
                 <PartyPopper className="w-10 h-10" />
               </IconCircle>
-              <div className="absolute -top-2 -right-2">
-                <IconCircle variant="violet" size="sm">
-                  <Coins className="w-4 h-4" />
-                </IconCircle>
-              </div>
+              {!hidePointsReward && (
+                <div className="absolute -top-2 -right-2">
+                  <IconCircle variant="violet" size="sm">
+                    <Coins className="w-4 h-4" />
+                  </IconCircle>
+                </div>
+              )}
             </div>
           </div>
 
           <h2 className="font-outfit font-bold text-3xl text-navy mb-3">
-            🎉 Congratulations!
+            {hidePointsReward ? 'Redirecting to Survey' : '🎉 Congratulations!'}
           </h2>
 
-          <p className="font-jakarta text-navy-light mb-6">
-            You're all set to earn{' '}
-            <span className="font-outfit font-bold text-violet">{survey.pointsReward} points</span>!
-          </p>
+          {!hidePointsReward ? (
+            <>
+              <p className="font-jakarta text-navy-light mb-6">
+                You're all set to earn{' '}
+                <span className="font-outfit font-bold text-violet">{survey.pointsReward} points</span>!
+              </p>
 
-          <div className="flex items-center justify-center gap-2 mb-6 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
-            <Coins className="w-6 h-6 text-violet" />
-            <span className="font-outfit font-bold text-2xl text-violet">+{survey.pointsReward}</span>
-            <span className="font-jakarta text-navy-light">points</span>
-          </div>
+              <div className="flex items-center justify-center gap-2 mb-6 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
+                <Coins className="w-6 h-6 text-violet" />
+                <span className="font-outfit font-bold text-2xl text-violet">+{survey.pointsReward}</span>
+                <span className="font-jakarta text-navy-light">points</span>
+              </div>
+            </>
+          ) : (
+            <p className="font-jakarta text-navy-light mb-6">
+              You meet all the requirements! Connecting you to the survey now.
+            </p>
+          )}
 
           <div className="flex items-center justify-center gap-2">
             <div className="w-3 h-3 bg-violet rounded-full animate-bounce" />
@@ -694,15 +706,22 @@ const PreScreenerPage: React.FC = () => {
           </h2>
 
           <p className="font-jakarta text-navy-light mb-6">
-            Great news! You meet all the requirements for this survey. Click below to start earning{' '}
-            {survey.pointsReward} points!
+            {hidePointsReward
+              ? 'Great news! You meet all the requirements for this survey. Click below to continue.'
+              : `Great news! You meet all the requirements for this survey. Click below to start earning ${survey.pointsReward} points!`}
           </p>
 
-          <div className="flex items-center justify-center gap-2 mb-6 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
-            <Coins className="w-5 h-5 text-violet" />
-            <span className="font-outfit font-bold text-violet">+{survey.pointsReward} points</span>
-            <span className="font-jakarta text-sm text-navy-light">• {survey.timeEstimate} min</span>
-          </div>
+          {!hidePointsReward ? (
+            <div className="flex items-center justify-center gap-2 mb-6 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
+              <Coins className="w-5 h-5 text-violet" />
+              <span className="font-outfit font-bold text-violet">+{survey.pointsReward} points</span>
+              <span className="font-jakarta text-sm text-navy-light">• {survey.timeEstimate} min</span>
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-2 mb-6 p-3 bg-periwinkle/60 border-2 border-navy/20 rounded-2xl">
+              <span className="font-jakarta text-sm text-navy-light">Estimated time: {survey.timeEstimate} min</span>
+            </div>
+          )}
 
 
 
@@ -835,10 +854,14 @@ const PreScreenerPage: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2 px-3 py-2 bg-yellow border-2 border-navy rounded-pill shrink-0">
-            <Coins className="w-4 h-4 text-navy" />
-            <span className="font-outfit font-bold text-sm text-navy">+{survey.pointsReward}</span>
-          </div>
+          {!hidePointsReward ? (
+            <div className="flex items-center gap-2 px-3 py-2 bg-yellow border-2 border-navy rounded-pill shrink-0">
+              <Coins className="w-4 h-4 text-navy" />
+              <span className="font-outfit font-bold text-sm text-navy">+{survey.pointsReward}</span>
+            </div>
+          ) : (
+            <div className="w-16 shrink-0" />
+          )}
         </div>
       </nav>
 
