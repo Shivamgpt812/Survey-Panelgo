@@ -24,6 +24,7 @@ import { SurveyTracking } from './models/SurveyTracking.js';
 import { SurveyRedirectLogs } from './models/SurveyRedirectLogs.js';
 import { SurveySession } from './models/SurveySession.js';
 import { SurveyIpAttempt } from './models/SurveyIpAttempt.js';
+import { SurveyUidAttempt } from './models/SurveyUidAttempt.js';
 import { OtpVerification } from './models/OtpVerification.js';
 import { sendOtpEmail, sendPasswordResetEmail } from './lib/mailer.js';
 import { preScreenerTemplates } from './preScreenerTemplates.js';
@@ -859,7 +860,7 @@ app.delete('/api/surveys/:id', requireAdmin, async (req, res) => {
   }
 });
 
-async function sendSecurityTerminateResponse(
+async function sendBlockedEntryResponse(
   req: AuthedRequest,
   res: express.Response,
   opts: {
@@ -869,7 +870,9 @@ async function sendSecurityTerminateResponse(
     effectiveUid: string;
     rawPid: string;
     activityMessage: string;
-    blockedReason: 'country' | 'duplicate_ip';
+    blockedReason: 'country' | 'duplicate_ip' | 'duplicate_uid';
+    statusCode: 2 | 4;
+    statusText: 'Terminated' | 'Security Terminated';
     countryCode?: string;
     allowedCountries?: string[];
   }
@@ -882,6 +885,8 @@ async function sendSecurityTerminateResponse(
     rawPid,
     activityMessage,
     blockedReason,
+    statusCode,
+    statusText,
     countryCode,
     allowedCountries,
   } = opts;
@@ -904,11 +909,13 @@ async function sendSecurityTerminateResponse(
   let redirectUrl = '';
   if (vendor) {
     const rawVendorUrl =
-      vendor.security_terminated_url ||
-      vendor.redirectLinks?.securityTerminated ||
-      vendor.terminate_url ||
-      vendor.redirectLinks?.terminate ||
-      '';
+      statusCode === 2
+        ? vendor.terminate_url || vendor.redirectLinks?.terminate || ''
+        : vendor.security_terminated_url ||
+          vendor.redirectLinks?.securityTerminated ||
+          vendor.terminate_url ||
+          vendor.redirectLinks?.terminate ||
+          '';
     if (rawVendorUrl) {
       redirectUrl = buildVendorRedirectUrl(rawVendorUrl, effectiveUid, resolvedPid);
     }
@@ -917,22 +924,23 @@ async function sendSecurityTerminateResponse(
   SurveyRedirectLogs.create({
     pid: resolvedPid || sid,
     uid: effectiveUid || 'anonymous',
-    status: 4,
-    statusText: 'Security Terminated',
+    status: statusCode,
+    statusText,
     ipAddress: clientIp,
     userAgent: req.get('User-Agent') || 'Unknown',
     vendorId: vendor ? String(vendor._id || vendor.id || '') : cleanVendorId,
     surveyId: sid,
-  }).catch((err) => console.error('Error creating security redirect log:', err));
+  }).catch((err) => console.error('Error creating blocked-entry redirect log:', err));
 
   ActivityLog.create({
     message: activityMessage,
     type: 'warning',
-  }).catch((err) => console.error('Error logging security activity:', err));
+  }).catch((err) => console.error('Error logging blocked-entry activity:', err));
 
   res.json({
     allowed: false,
-    securityTerminated: true,
+    terminated: statusCode === 2,
+    securityTerminated: statusCode === 4,
     blockedReason,
     countryCode: countryCode || undefined,
     allowedCountries: allowedCountries?.length ? allowedCountries : undefined,
@@ -944,7 +952,7 @@ async function sendSecurityTerminateResponse(
   });
 }
 
-// Track & enforce country + unique IP per survey (blocks unauthorized/duplicate attempts with Security Terminated)
+// Track & enforce country, unique UID (Terminated), and unique IP (Security Terminated) per survey
 app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
@@ -981,16 +989,18 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
       .trim();
     const rawPid = String(pid || '').trim();
 
-    // 1. Enforce allowed countries if configured (takes precedence regardless of strictIpCheck)
+    // 1. Enforce allowed countries if configured (Security Terminated - status 4)
     const allowedCountries = normalizeCountryCodes(survey.allowedCountries);
     if (allowedCountries.length > 0 && (!countryCode || !allowedCountries.includes(countryCode))) {
-      await sendSecurityTerminateResponse(req, res, {
+      await sendBlockedEntryResponse(req, res, {
         survey,
         clientIp,
         cleanVendorId,
         effectiveUid: cleanUid,
         rawPid,
         blockedReason: 'country',
+        statusCode: 4,
+        statusText: 'Security Terminated',
         countryCode: countryCode || 'UNKNOWN',
         allowedCountries,
         activityMessage: `Geo-blocked (${countryCode || 'UNKNOWN'}) on "${survey.title}" from ${clientIp} (allowed: ${allowedCountries.join(', ')})`,
@@ -998,8 +1008,10 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
       return;
     }
 
-    // 2. Skip duplicate IP enforcement if explicitly disabled on survey
-    if (survey.strictIpCheck === false) {
+    const checkUid = survey.strictUidCheck !== false && Boolean(cleanUid);
+    const checkIp = survey.strictIpCheck !== false;
+
+    if (!checkUid && !checkIp) {
       res.json({
         allowed: true,
         entryToken: '',
@@ -1010,61 +1022,130 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
       return;
     }
 
-    // 3. Enforce unique IP per survey
-    let existing = await SurveyIpAttempt.findOne({ surveyId: sid, ipAddress: clientIp });
-
-    if (!existing) {
-      const newEntryToken = crypto.randomUUID();
-      try {
-        await SurveyIpAttempt.create({
-          surveyId: sid,
-          ipAddress: clientIp,
-          source: cleanVendorId ? 'vendor' : 'panel',
-          vendorId: cleanVendorId,
-          uid: cleanUid,
-          entryToken: newEntryToken,
-        });
-        res.json({
-          allowed: true,
-          entryToken: newEntryToken,
-          ipAddress: clientIp,
-          countryCode: countryCode || undefined,
-        });
-        return;
-      } catch (err: any) {
-        if (err?.code === 11000) {
-          existing = await SurveyIpAttempt.findOne({ surveyId: sid, ipAddress: clientIp });
-        } else {
-          throw err;
-        }
-      }
-    }
+    const [existingUid, existingIp] = await Promise.all([
+      checkUid ? SurveyUidAttempt.findOne({ surveyId: sid, uid: cleanUid }) : Promise.resolve(null),
+      checkIp ? SurveyIpAttempt.findOne({ surveyId: sid, ipAddress: clientIp }) : Promise.resolve(null),
+    ]);
 
     // Same visit continuation (e.g. PreScreener -> InternalSurvey handoff)
+    const tokenClean = String(entryToken || '').trim();
     if (
-      existing &&
-      entryToken &&
-      existing.entryToken &&
-      String(entryToken).trim() === existing.entryToken
+      tokenClean &&
+      ((existingUid && existingUid.entryToken === tokenClean) ||
+        (existingIp && existingIp.entryToken === tokenClean))
     ) {
       res.json({
         allowed: true,
-        entryToken: existing.entryToken,
+        entryToken: tokenClean,
         ipAddress: clientIp,
         countryCode: countryCode || undefined,
       });
       return;
     }
 
-    await sendSecurityTerminateResponse(req, res, {
-      survey,
-      clientIp,
-      cleanVendorId,
-      effectiveUid: cleanUid || existing?.uid || '',
-      rawPid,
-      blockedReason: 'duplicate_ip',
+    // 2. Duplicate UID -> Terminate redirect (status 2)
+    if (existingUid) {
+      await sendBlockedEntryResponse(req, res, {
+        survey,
+        clientIp,
+        cleanVendorId,
+        effectiveUid: cleanUid,
+        rawPid,
+        blockedReason: 'duplicate_uid',
+        statusCode: 2,
+        statusText: 'Terminated',
+        countryCode: countryCode || undefined,
+        activityMessage: `Duplicate UID (${cleanUid}) blocked (Terminated) on "${survey.title}" from ${clientIp}`,
+      });
+      return;
+    }
+
+    // 3. Duplicate IP (with different/no UID) -> Security Terminated (status 4)
+    if (existingIp) {
+      await sendBlockedEntryResponse(req, res, {
+        survey,
+        clientIp,
+        cleanVendorId,
+        effectiveUid: cleanUid || existingIp.uid || '',
+        rawPid,
+        blockedReason: 'duplicate_ip',
+        statusCode: 4,
+        statusText: 'Security Terminated',
+        countryCode: countryCode || undefined,
+        activityMessage: `Duplicate IP blocked (Security Terminated) on "${survey.title}" from ${clientIp}`,
+      });
+      return;
+    }
+
+    // Record first-time entry for enabled UID and/or IP tracking
+    const visitEntryToken = crypto.randomUUID();
+    const source = cleanVendorId ? 'vendor' : 'panel';
+
+    if (checkUid) {
+      try {
+        await SurveyUidAttempt.create({
+          surveyId: sid,
+          uid: cleanUid,
+          source,
+          vendorId: cleanVendorId,
+          ipAddress: clientIp,
+          entryToken: visitEntryToken,
+        });
+      } catch (err: any) {
+        if (err?.code === 11000) {
+          await sendBlockedEntryResponse(req, res, {
+            survey,
+            clientIp,
+            cleanVendorId,
+            effectiveUid: cleanUid,
+            rawPid,
+            blockedReason: 'duplicate_uid',
+            statusCode: 2,
+            statusText: 'Terminated',
+            countryCode: countryCode || undefined,
+            activityMessage: `Duplicate UID (${cleanUid}) blocked (Terminated) on "${survey.title}" from ${clientIp}`,
+          });
+          return;
+        }
+        throw err;
+      }
+    }
+
+    if (checkIp) {
+      try {
+        await SurveyIpAttempt.create({
+          surveyId: sid,
+          ipAddress: clientIp,
+          source,
+          vendorId: cleanVendorId,
+          uid: cleanUid,
+          entryToken: visitEntryToken,
+        });
+      } catch (err: any) {
+        if (err?.code === 11000) {
+          await sendBlockedEntryResponse(req, res, {
+            survey,
+            clientIp,
+            cleanVendorId,
+            effectiveUid: cleanUid,
+            rawPid,
+            blockedReason: 'duplicate_ip',
+            statusCode: 4,
+            statusText: 'Security Terminated',
+            countryCode: countryCode || undefined,
+            activityMessage: `Duplicate IP blocked (Security Terminated) on "${survey.title}" from ${clientIp}`,
+          });
+          return;
+        }
+        throw err;
+      }
+    }
+
+    res.json({
+      allowed: true,
+      entryToken: visitEntryToken,
+      ipAddress: clientIp,
       countryCode: countryCode || undefined,
-      activityMessage: `Duplicate IP blocked (Security Terminated) on "${survey.title}" from ${clientIp}`,
     });
   } catch (e) {
     console.error('Survey entry-check failed:', e);
@@ -1075,11 +1156,21 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
 app.delete('/api/surveys/:id/ip-locks', requireAdminOrSubAdmin, async (req, res) => {
   try {
     const { id } = req.params;
-    const result = await SurveyIpAttempt.deleteMany({ surveyId: id });
-    res.json({ ok: true, cleared: result.deletedCount || 0 });
+    const [ipResult, uidResult] = await Promise.all([
+      SurveyIpAttempt.deleteMany({ surveyId: id }),
+      SurveyUidAttempt.deleteMany({ surveyId: id }),
+    ]);
+    const clearedIps = ipResult.deletedCount || 0;
+    const clearedUids = uidResult.deletedCount || 0;
+    res.json({
+      ok: true,
+      cleared: clearedIps + clearedUids,
+      clearedIps,
+      clearedUids,
+    });
   } catch (e) {
-    console.error('Failed to clear survey IP locks:', e);
-    res.status(500).json({ error: 'Failed to clear IP locks' });
+    console.error('Failed to clear survey IP & UID locks:', e);
+    res.status(500).json({ error: 'Failed to clear IP & UID locks' });
   }
 });
 

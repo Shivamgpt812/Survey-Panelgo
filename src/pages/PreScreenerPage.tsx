@@ -16,7 +16,7 @@ import type { Survey, User, Vendor } from '@/types';
 import { validatePreScreener, type PreScreenerAnswer } from '@/lib/preScreenerValidation';
 import { apiGet, apiPost, API_BASE_URL } from '@/lib/api';
 import { clearVendorSession, getVendorPid, getVendorSession, storeVendorSession } from '@/lib/vendorSession';
-import { checkSurveyIpEntry, saveSurveyEntryToken } from '@/lib/surveyIpGuard';
+import { checkSurveyIpEntry, redirectBlockedEntry, saveSurveyEntryToken } from '@/lib/surveyIpGuard';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 import { useToast } from '@/hooks/useToast';
 import { getStoredToken, useAuth } from '@/hooks/useAuth';
@@ -220,11 +220,7 @@ const PreScreenerPage: React.FC = () => {
         if (!res.allowed) {
           setIpAllowed(false);
           setIpCheckReady(true);
-          if (res.hasVendorRedirect && res.redirectUrl) {
-            window.location.href = res.redirectUrl;
-          } else {
-            navigate('/survey-result/security', { replace: true });
-          }
+          redirectBlockedEntry(res, navigate);
           return;
         }
         ipEntryTokenRef.current = res.entryToken || '';

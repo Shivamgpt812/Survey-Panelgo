@@ -27,6 +27,8 @@ interface SurveyVisibilitySelectorProps {
   onChange: (value: 'all' | 'vendors_only') => void;
   strictIpCheck?: boolean;
   onStrictIpCheckChange?: (enabled: boolean) => void;
+  strictUidCheck?: boolean;
+  onStrictUidCheckChange?: (enabled: boolean) => void;
   allowedCountries?: string[];
   onAllowedCountriesChange?: (countries: string[]) => void;
 }
@@ -36,6 +38,8 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
   onChange,
   strictIpCheck = true,
   onStrictIpCheckChange,
+  strictUidCheck = true,
+  onStrictUidCheckChange,
   allowedCountries = [],
   onAllowedCountriesChange,
 }) => {
@@ -144,50 +148,66 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
         })}
       </div>
 
-      {onStrictIpCheckChange && (
-        <div
-          onClick={() => onStrictIpCheckChange(!strictIpCheck)}
-          className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-all ${
-            strictIpCheck
-              ? 'bg-pink/10 border-navy'
-              : 'bg-white border-navy/25 hover:border-navy'
-          }`}
-        >
-          <div className="flex items-center gap-3">
-            <div
-              className={`w-9 h-9 rounded-xl flex items-center justify-center border-2 shrink-0 ${
-                strictIpCheck
-                  ? 'bg-navy text-yellow border-navy'
-                  : 'bg-periwinkle text-navy-light border-navy/20'
-              }`}
-            >
-              <ShieldAlert className="w-4 h-4" />
-            </div>
-            <div>
-              <p className="font-outfit font-bold text-sm text-navy">
-                Duplicate IP Security Terminate
-              </p>
-              <p className="font-jakarta text-xs text-navy-light">
-                Automatically send repeat visitors from the same IP (vendor or panel link) to Security Terminated.
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={strictIpCheck}
-            className={`w-12 h-7 rounded-full border-2 border-navy p-0.5 transition-colors shrink-0 ${
-              strictIpCheck ? 'bg-violet' : 'bg-slate-200'
+      {[
+        onStrictIpCheckChange && {
+          key: 'ip',
+          enabled: strictIpCheck,
+          onToggle: () => onStrictIpCheckChange(!strictIpCheck),
+          title: 'Duplicate IP Security Terminate',
+          subtitle:
+            'Automatically send repeat visitors from the same IP (vendor or panel link) to Security Terminated.',
+        },
+        onStrictUidCheckChange && {
+          key: 'uid',
+          enabled: strictUidCheck,
+          onToggle: () => onStrictUidCheckChange(!strictUidCheck),
+          title: 'Duplicate UID Terminate Redirect',
+          subtitle:
+            'Automatically send anyone reusing the same UID on this survey to the Terminate redirect (status 2).',
+        },
+      ]
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
+        .map((toggle) => (
+          <div
+            key={toggle.key}
+            onClick={toggle.onToggle}
+            className={`flex items-center justify-between gap-3 p-3.5 rounded-2xl border-2 cursor-pointer transition-all ${
+              toggle.enabled
+                ? 'bg-pink/10 border-navy'
+                : 'bg-white border-navy/25 hover:border-navy'
             }`}
           >
-            <div
-              className={`w-5 h-5 rounded-full bg-white border border-navy transition-transform ${
-                strictIpCheck ? 'translate-x-5' : 'translate-x-0'
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-9 h-9 rounded-xl flex items-center justify-center border-2 shrink-0 ${
+                  toggle.enabled
+                    ? 'bg-navy text-yellow border-navy'
+                    : 'bg-periwinkle text-navy-light border-navy/20'
+                }`}
+              >
+                <ShieldAlert className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="font-outfit font-bold text-sm text-navy">{toggle.title}</p>
+                <p className="font-jakarta text-xs text-navy-light">{toggle.subtitle}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={toggle.enabled}
+              className={`w-12 h-7 rounded-full border-2 border-navy p-0.5 transition-colors shrink-0 ${
+                toggle.enabled ? 'bg-violet' : 'bg-slate-200'
               }`}
-            />
-          </button>
-        </div>
-      )}
+            >
+              <div
+                className={`w-5 h-5 rounded-full bg-white border border-navy transition-transform ${
+                  toggle.enabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        ))}
 
       {onAllowedCountriesChange && (
         <div className="p-4 rounded-2xl border-2 border-navy/20 bg-white space-y-3">

@@ -146,6 +146,7 @@ const AdminPage: React.FC = () => {
     status: 'active' as 'active' | 'inactive',
     visibility: 'all' as 'all' | 'vendors_only',
     strictIpCheck: true,
+    strictUidCheck: true,
     allowedCountries: [] as string[],
     category: 'Technology',
     difficulty: 'easy' as 'easy' | 'medium' | 'hard',
@@ -267,11 +268,11 @@ const AdminPage: React.FC = () => {
         token
       );
       addToast(
-        `Cleared ${res.cleared} tracked IP record(s) for "${survey.title}"`,
+        `Cleared ${res.cleared} tracked IP/UID lock(s) for "${survey.title}"`,
         'success'
       );
     } catch (err) {
-      addToast(err instanceof Error ? err.message : 'Failed to clear IP locks', 'error');
+      addToast(err instanceof Error ? err.message : 'Failed to clear locks', 'error');
     }
   };
 
@@ -287,6 +288,7 @@ const AdminPage: React.FC = () => {
       status: survey.status,
       visibility: survey.visibility || 'all',
       strictIpCheck: survey.strictIpCheck !== false,
+      strictUidCheck: survey.strictUidCheck !== false,
       allowedCountries: survey.allowedCountries || [],
       category: survey.category || 'Technology',
       difficulty: survey.difficulty || 'easy',
@@ -1088,7 +1090,7 @@ const AdminPage: React.FC = () => {
                         <button
                           onClick={() => handleClearIpLocks(survey)}
                           className="p-2 hover:bg-yellow/30 rounded-xl transition-colors"
-                          title="Clear IP Locks (Allow repeat attempts for this survey)"
+                          title="Clear IP & UID Locks (Allow repeat attempts for this survey)"
                         >
                           <ShieldAlert className="w-4 h-4 text-navy" />
                         </button>
@@ -1320,6 +1322,10 @@ const AdminPage: React.FC = () => {
                       onChange={(visibility) => setFormData({ ...formData, visibility })}
                       strictIpCheck={formData.strictIpCheck}
                       onStrictIpCheckChange={(strictIpCheck) => setFormData({ ...formData, strictIpCheck })}
+                      strictUidCheck={formData.strictUidCheck}
+                      onStrictUidCheckChange={(strictUidCheck) =>
+                        setFormData({ ...formData, strictUidCheck })
+                      }
                       allowedCountries={formData.allowedCountries}
                       onAllowedCountriesChange={(allowedCountries) =>
                         setFormData({ ...formData, allowedCountries })

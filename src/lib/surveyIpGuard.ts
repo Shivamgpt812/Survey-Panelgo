@@ -3,12 +3,29 @@ import { apiPost } from '@/lib/api';
 export interface SurveyEntryCheckResult {
   allowed: boolean;
   entryToken?: string;
+  terminated?: boolean;
   securityTerminated?: boolean;
+  blockedReason?: 'country' | 'duplicate_ip' | 'duplicate_uid';
   hasVendorRedirect?: boolean;
   redirectUrl?: string;
   ipAddress?: string;
   pid?: string;
   uid?: string;
+}
+
+export function redirectBlockedEntry(
+  res: SurveyEntryCheckResult,
+  navigate: (to: string, opts?: { replace?: boolean }) => void
+): void {
+  if (res.hasVendorRedirect && res.redirectUrl) {
+    window.location.href = res.redirectUrl;
+    return;
+  }
+  if (res.terminated || res.blockedReason === 'duplicate_uid') {
+    navigate('/survey-result/terminated', { replace: true });
+    return;
+  }
+  navigate('/survey-result/security', { replace: true });
 }
 
 const ENTRY_STORAGE_PREFIX = 'surveypanelgo_entry_';

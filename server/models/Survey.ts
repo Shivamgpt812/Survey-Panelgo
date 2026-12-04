@@ -34,6 +34,7 @@ const surveySchema = new mongoose.Schema(
     status: { type: String, enum: ['active', 'inactive'], required: true },
     visibility: { type: String, enum: ['all', 'vendors_only'], default: 'all' },
     strictIpCheck: { type: Boolean, default: true },
+    strictUidCheck: { type: Boolean, default: true },
     allowedCountries: { type: [String], default: [] },
     category: { type: String, required: true },
     difficulty: { type: String, enum: ['easy', 'medium', 'hard'], required: true },

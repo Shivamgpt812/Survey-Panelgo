@@ -10,7 +10,7 @@ import { useToast } from '@/hooks/useToast';
 import { getStoredToken, useAuth } from '@/hooks/useAuth';
 import { useSurveyTracker } from '@/components/SurveyTracker';
 import { getVendorPid, getVendorSession, getVendorUid, storeVendorSession } from '@/lib/vendorSession';
-import { checkSurveyIpEntry } from '@/lib/surveyIpGuard';
+import { checkSurveyIpEntry, redirectBlockedEntry } from '@/lib/surveyIpGuard';
 import { resolveExternalSurveyLink } from '@/lib/urlUtils';
 import confetti from 'canvas-confetti';
 
@@ -122,11 +122,7 @@ const InternalSurveyPage: React.FC = () => {
         if (!res.allowed) {
           setIpAllowed(false);
           setIpCheckReady(true);
-          if (res.hasVendorRedirect && res.redirectUrl) {
-            window.location.href = res.redirectUrl;
-          } else {
-            navigate('/survey-result/security', { replace: true });
-          }
+          redirectBlockedEntry(res, navigate);
           return;
         }
         setIpAllowed(true);
