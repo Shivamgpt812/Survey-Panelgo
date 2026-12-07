@@ -58,6 +58,7 @@ import SubAdminsTab from '@/components/admin/SubAdminsTab';
 import PanelistsTab from '@/components/admin/PanelistsTab';
 import CreateSurveyTab from '@/components/admin/CreateSurveyTab';
 import SurveyVisibilitySelector, { type SurveyVisibilityOption } from '@/components/admin/SurveyVisibilitySelector';
+import CategorySelect from '@/components/admin/CategorySelect';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
 import {
   LineChart,
@@ -1341,6 +1342,42 @@ const AdminPage: React.FC = () => {
                           className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
                           required
                         />
+                      </div>
+                    </div>
+
+                    <div className="grid sm:grid-cols-3 gap-4">
+                      <div>
+                        <label className="font-outfit font-semibold text-sm text-navy mb-2 block">Status</label>
+                        <select
+                          value={formData.status}
+                          onChange={(e) =>
+                            setFormData({ ...formData, status: e.target.value as 'active' | 'inactive' })
+                          }
+                          className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
+                        >
+                          <option value="active">Active</option>
+                          <option value="inactive">Inactive</option>
+                        </select>
+                      </div>
+
+                      <CategorySelect
+                        value={formData.category}
+                        onChange={(category) => setFormData({ ...formData, category })}
+                      />
+
+                      <div>
+                        <label className="font-outfit font-semibold text-sm text-navy mb-2 block">Difficulty</label>
+                        <select
+                          value={formData.difficulty}
+                          onChange={(e) =>
+                            setFormData({ ...formData, difficulty: e.target.value as 'easy' | 'medium' | 'hard' })
+                          }
+                          className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
+                        >
+                          <option value="easy">Easy</option>
+                          <option value="medium">Medium</option>
+                          <option value="hard">Hard</option>
+                        </select>
                       </div>
                     </div>
 

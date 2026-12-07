@@ -13,6 +13,7 @@ import {
 import { PlayfulCard, PlayfulButton } from '@/components/ui/playful';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
 import SurveyVisibilitySelector, { type SurveyVisibilityOption } from '@/components/admin/SurveyVisibilitySelector';
+import CategorySelect from '@/components/admin/CategorySelect';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
@@ -319,22 +320,10 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
                 </select>
               </div>
 
-              <div>
-                <label className="font-outfit font-semibold text-sm text-navy mb-2 block">Category</label>
-                <select
-                  value={formData.category}
-                  onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                  className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
-                >
-                  <option value="Technology">Technology</option>
-                  <option value="Food & Beverage">Food & Beverage</option>
-                  <option value="Entertainment">Entertainment</option>
-                  <option value="Health & Fitness">Health & Fitness</option>
-                  <option value="Travel">Travel</option>
-                  <option value="Finance">Finance</option>
-                  <option value="Other">Other</option>
-                </select>
-              </div>
+              <CategorySelect
+                value={formData.category}
+                onChange={(category) => setFormData({ ...formData, category })}
+              />
 
               <div>
                 <label className="font-outfit font-semibold text-sm text-navy mb-2 block">Difficulty</label>

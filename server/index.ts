@@ -16,6 +16,7 @@ import {
 } from './lib/vendorRedirect.js';
 import { User } from './models/User.js';
 import { Survey } from './models/Survey.js';
+import { Category } from './models/Category.js';
 import { Reward } from './models/Reward.js';
 import { Vendor } from './models/Vendor.js';
 import { Response } from './models/Response.js';
@@ -734,6 +735,129 @@ app.get('/api/pre-screener-templates', (_req, res) => {
   res.json({ templates: preScreenerTemplates });
 });
 
+// ---------- Survey Categories ----------
+const DEFAULT_SURVEY_CATEGORIES = [
+  'Technology',
+  'Food & Beverage',
+  'Entertainment',
+  'Health & Fitness',
+  'Travel',
+  'Finance',
+  'Other',
+];
+
+async function getMergedSurveyCategories(): Promise<Array<{ id?: string; name: string; isCustom: boolean }>> {
+  const [dbCats, distinctSurveyCats] = await Promise.all([
+    Category.find().sort({ createdAt: 1 }).lean(),
+    Survey.distinct('category'),
+  ]);
+
+  const seen = new Set<string>();
+  const merged: Array<{ id?: string; name: string; isCustom: boolean }> = [];
+
+  for (const name of DEFAULT_SURVEY_CATEGORIES) {
+    const key = name.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      merged.push({ name, isCustom: false });
+    }
+  }
+
+  for (const cat of dbCats as any[]) {
+    const name = String(cat.name || '').trim();
+    const key = name.toLowerCase();
+    if (name && !seen.has(key)) {
+      seen.add(key);
+      merged.push({ id: String(cat._id), name, isCustom: true });
+    }
+  }
+
+  for (const raw of distinctSurveyCats) {
+    const name = String(raw || '').trim();
+    const key = name.toLowerCase();
+    if (name && !seen.has(key)) {
+      seen.add(key);
+      merged.push({ name, isCustom: true });
+    }
+  }
+
+  return merged;
+}
+
+async function ensureCategorySaved(rawName: unknown, createdBy = ''): Promise<string> {
+  const name = String(rawName || '').trim();
+  if (!name) return '';
+  const normalizedName = name.toLowerCase();
+
+  const builtinMatch = DEFAULT_SURVEY_CATEGORIES.find((c) => c.toLowerCase() === normalizedName);
+  if (builtinMatch) return builtinMatch;
+
+  const existing = await Category.findOne({ normalizedName });
+  if (existing) return existing.name;
+
+  const created = await Category.findOneAndUpdate(
+    { normalizedName },
+    { $setOnInsert: { name, normalizedName, createdBy } },
+    { upsert: true, new: true }
+  );
+  return created.name;
+}
+
+app.get('/api/categories', async (_req, res) => {
+  try {
+    const categories = await getMergedSurveyCategories();
+    res.json({ categories });
+  } catch (e) {
+    console.error('Failed to load categories:', e);
+    res.status(500).json({ error: 'Failed to load categories' });
+  }
+});
+
+app.post('/api/categories', requireAdminOrSubAdmin, async (req: AuthedRequest, res) => {
+  try {
+    const rawName = String(req.body?.name || '').trim();
+    if (rawName.length < 2 || rawName.length > 60) {
+      res.status(400).json({ error: 'Category name must be between 2 and 60 characters.' });
+      return;
+    }
+
+    const normalizedName = rawName.toLowerCase();
+    const builtinMatch = DEFAULT_SURVEY_CATEGORIES.find((c) => c.toLowerCase() === normalizedName);
+    if (builtinMatch) {
+      const categories = await getMergedSurveyCategories();
+      res.json({ category: { name: builtinMatch, isCustom: false }, categories });
+      return;
+    }
+
+    const existing = await Category.findOne({ normalizedName });
+    if (existing) {
+      const categories = await getMergedSurveyCategories();
+      res.json({ category: { id: existing._id.toString(), name: existing.name, isCustom: true }, categories });
+      return;
+    }
+
+    const created = await Category.create({
+      name: rawName,
+      normalizedName,
+      createdBy: req.user?._id?.toString() || '',
+    });
+
+    await ActivityLog.create({
+      message: `New survey category added: ${created.name}`,
+      type: 'info',
+    });
+
+    const categories = await getMergedSurveyCategories();
+    res.status(201).json({
+      category: { id: created._id.toString(), name: created.name, isCustom: true },
+      categories,
+    });
+  } catch (e) {
+    console.error('Failed to create category:', e);
+    res.status(500).json({ error: 'Failed to save category' });
+  }
+});
+
 // ---------- Surveys ----------
 function normalizeStringIds(input: unknown): string[] {
   if (!Array.isArray(input)) return [];
@@ -835,8 +959,10 @@ app.post('/api/surveys', requireAdminOrSubAdmin, async (req: AuthedRequest, res)
     const creatorId = req.user?._id?.toString() || '';
     const creatorName = (req.user?.name || req.user?.email || '').trim();
     const visibility = String(body.visibility || 'all');
+    const savedCategory = await ensureCategorySaved(body.category, creatorId);
     const doc = await Survey.create({
       ...body,
+      ...(savedCategory ? { category: savedCategory } : {}),
       pointsReward:
         visibility === 'vendors_only' || visibility === 'panelist_only'
           ? 0
@@ -875,6 +1001,10 @@ app.patch('/api/surveys/:id', requireAdmin, async (req: AuthedRequest, res) => {
     const update = { ...(req.body || {}) } as Record<string, unknown>;
     if ('allowedCountries' in update) {
       update.allowedCountries = normalizeCountryCodes(update.allowedCountries);
+    }
+    if ('category' in update) {
+      const savedCat = await ensureCategorySaved(update.category, req.user?._id?.toString() || '');
+      if (savedCat) update.category = savedCat;
     }
     if ('assignedPanelists' in update) {
       update.assignedPanelists = normalizeStringIds(update.assignedPanelists);
