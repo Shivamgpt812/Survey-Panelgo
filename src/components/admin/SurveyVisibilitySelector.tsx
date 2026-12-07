@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Globe, Store, Check, ShieldAlert, MapPin, Plus, X } from 'lucide-react';
+import { Globe, Store, UserCheck, Check, ShieldAlert, MapPin, Plus, X, Users } from 'lucide-react';
 
 const PRESET_COUNTRIES: Array<{ code: string; name: string }> = [
   { code: 'US', name: 'United States' },
@@ -22,15 +22,20 @@ const PRESET_COUNTRIES: Array<{ code: string; name: string }> = [
   { code: 'NZ', name: 'New Zealand' },
 ];
 
+export type SurveyVisibilityOption = 'all' | 'vendors_only' | 'panelist_only';
+
 interface SurveyVisibilitySelectorProps {
-  value: 'all' | 'vendors_only';
-  onChange: (value: 'all' | 'vendors_only') => void;
+  value: SurveyVisibilityOption;
+  onChange: (value: SurveyVisibilityOption) => void;
   strictIpCheck?: boolean;
   onStrictIpCheckChange?: (enabled: boolean) => void;
   strictUidCheck?: boolean;
   onStrictUidCheckChange?: (enabled: boolean) => void;
   allowedCountries?: string[];
   onAllowedCountriesChange?: (countries: string[]) => void;
+  assignedPanelists?: string[];
+  onAssignedPanelistsChange?: (panelistIds: string[]) => void;
+  panelistsList?: Array<{ id: string; name: string; email: string }>;
 }
 
 const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
@@ -42,12 +47,15 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
   onStrictUidCheckChange,
   allowedCountries = [],
   onAllowedCountriesChange,
+  assignedPanelists = [],
+  onAssignedPanelistsChange,
+  panelistsList = [],
 }) => {
   const [customCountryInput, setCustomCountryInput] = useState('');
   const [geoRestricted, setGeoRestricted] = useState(allowedCountries.length > 0);
   const showCountryList = geoRestricted || allowedCountries.length > 0;
   const options: Array<{
-    id: 'all' | 'vendors_only';
+    id: SurveyVisibilityOption;
     title: string;
     subtitle: string;
     badge: string;
@@ -67,7 +75,23 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
       badge: 'Private / Vendor Only',
       icon: Store,
     },
+    {
+      id: 'panelist_only',
+      title: 'Panelist',
+      subtitle: 'Hidden from public users & vendors. Only assigned Panelist IDs see this on their dashboard (no rewards).',
+      badge: 'Private / Panelist Only',
+      icon: UserCheck,
+    },
   ];
+
+  const handleTogglePanelist = (id: string) => {
+    if (!onAssignedPanelistsChange) return;
+    if (assignedPanelists.includes(id)) {
+      onAssignedPanelistsChange(assignedPanelists.filter((item) => item !== id));
+    } else {
+      onAssignedPanelistsChange([...assignedPanelists, id]);
+    }
+  };
 
   return (
     <div className="pt-4 border-t-2 border-navy/10 space-y-3">
@@ -76,15 +100,16 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
           Survey Visibility & Audience Access
         </h4>
         <p className="font-jakarta text-xs text-navy/60">
-          Choose whether normal panel users can see this survey on the main panel page or only vendors/admins.
+          Choose whether normal panel users, vendors, or internal Panelists can see and access this survey.
         </p>
       </div>
 
-      <div className="grid sm:grid-cols-2 gap-4">
+      <div className="grid sm:grid-cols-3 gap-4">
         {options.map((opt) => {
           const Icon = opt.icon;
           const selected = value === opt.id;
           const isVendorOnly = opt.id === 'vendors_only';
+          const isPanelistOnly = opt.id === 'panelist_only';
           return (
             <button
               key={opt.id}
@@ -94,6 +119,8 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
                 selected
                   ? isVendorOnly
                     ? 'bg-navy text-white shadow-hard scale-[1.01]'
+                    : isPanelistOnly
+                    ? 'bg-teal text-white shadow-hard scale-[1.01]'
                     : 'bg-violet text-white shadow-hard scale-[1.01]'
                   : 'bg-white text-navy hover:bg-periwinkle/60'
               }`}
@@ -105,6 +132,8 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
                       selected
                         ? isVendorOnly
                           ? 'bg-yellow text-navy border-yellow'
+                          : isPanelistOnly
+                          ? 'bg-white text-teal border-white'
                           : 'bg-white text-violet border-white'
                         : 'bg-periwinkle text-navy border-navy/20'
                     }`}
@@ -129,7 +158,11 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
                 {selected && (
                   <div
                     className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${
-                      isVendorOnly ? 'bg-yellow text-navy' : 'bg-white text-violet'
+                      isVendorOnly
+                        ? 'bg-yellow text-navy'
+                        : isPanelistOnly
+                        ? 'bg-white text-teal'
+                        : 'bg-white text-violet'
                     }`}
                   >
                     <Check className="w-3.5 h-3.5 stroke-[3]" />
@@ -147,6 +180,80 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
           );
         })}
       </div>
+
+      {value === 'panelist_only' && (
+        <div className="p-4 rounded-2xl border-2 border-navy bg-mint/15 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-teal text-white flex items-center justify-center shrink-0">
+                <Users className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="font-outfit font-bold text-sm text-navy">
+                  Panelist Survey Assignment
+                </p>
+                <p className="font-jakarta text-xs text-navy/70">
+                  {assignedPanelists.length === 0
+                    ? 'Assigned to ALL active Panelists (rewards & points hidden).'
+                    : `Assigned to ${assignedPanelists.length} specific Panelist${assignedPanelists.length === 1 ? '' : 's'} (rewards & points hidden).`}
+                </p>
+              </div>
+            </div>
+            {onAssignedPanelistsChange && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onAssignedPanelistsChange([])}
+                  className={`px-3 py-1.5 rounded-xl font-outfit font-bold text-xs border-2 border-navy transition-all ${
+                    assignedPanelists.length === 0
+                      ? 'bg-teal text-white shadow-hard-sm'
+                      : 'bg-white text-navy hover:bg-periwinkle'
+                  }`}
+                >
+                  All Panelists
+                </button>
+                {panelistsList.length > 0 && assignedPanelists.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onAssignedPanelistsChange(panelistsList.map((p) => p.id))}
+                    className="px-3 py-1.5 rounded-xl font-outfit font-bold text-xs border-2 border-navy bg-white text-navy hover:bg-periwinkle transition-all"
+                  >
+                    Select Specific
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {onAssignedPanelistsChange && panelistsList.length > 0 && (
+            <div className="pt-2 border-t border-navy/10">
+              <p className="font-jakarta text-xs text-navy/70 mb-2">
+                Leave unselected to assign to <strong>all panelists</strong>, or pick specific Panelist IDs:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {panelistsList.map((panelist) => {
+                  const isAssigned = assignedPanelists.includes(panelist.id);
+                  return (
+                    <button
+                      key={panelist.id}
+                      type="button"
+                      onClick={() => handleTogglePanelist(panelist.id)}
+                      className={`px-3 py-1.5 rounded-xl border-2 text-xs font-outfit font-semibold transition-all ${
+                        isAssigned
+                          ? 'bg-navy text-white border-navy shadow-hard-sm'
+                          : 'bg-white text-navy border-navy/30 hover:border-navy'
+                      }`}
+                    >
+                      {isAssigned ? '✓ ' : ''}
+                      {panelist.name} ({panelist.email})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
 
       {[
         onStrictIpCheckChange && {

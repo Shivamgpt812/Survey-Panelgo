@@ -104,7 +104,13 @@ const PreScreenerPage: React.FC = () => {
   const navigateToDashboard = () => {
     clearVendorSession();
     if (user) {
-      if (user.panelType && user.panelType !== 'general') {
+      if (user.role === 'panelist') {
+        navigate('/panelist');
+      } else if (user.role === 'subadmin') {
+        navigate('/sub-admin');
+      } else if (user.role === 'admin') {
+        navigate('/admin');
+      } else if (user.panelType && user.panelType !== 'general') {
         navigate('/panels/dashboard');
       } else {
         navigate('/dashboard');
@@ -196,10 +202,14 @@ const PreScreenerPage: React.FC = () => {
     };
   }, [effectiveVendorId, uid, vendorPid, surveyId]);
 
+  const missingExternalUid = Boolean(
+    survey?.isExternal && (!uid || uid.trim() === '') && !(user?.role === 'panelist' && user?.id)
+  );
+
   // Verify IP uniqueness on survey entry before allowing pre-screener / external redirect
   useEffect(() => {
     if (!survey || loadingSurvey || !vendorReady) return;
-    if (survey.isExternal && (!uid || uid.trim() === '')) {
+    if (missingExternalUid) {
       setIpCheckReady(true);
       setIpAllowed(false);
       return;
@@ -256,7 +266,7 @@ const PreScreenerPage: React.FC = () => {
     if ((survey.preScreener?.length ?? 0) > 0) return;
 
     // Require UID for external surveys before redirecting anywhere
-    if (survey.isExternal && (!uid || uid.trim() === '')) {
+    if (missingExternalUid) {
       return;
     }
 
@@ -337,7 +347,7 @@ const PreScreenerPage: React.FC = () => {
     }
   }, [result, vendor, vendorId, survey?.id, surveyId, trackingData, completeTracking, navigate, uid, user?.id, vendorPid]);
 
-  if (loadingSurvey || !vendorReady || (survey && !(survey.isExternal && (!uid || uid.trim() === '')) && (!ipCheckReady || !ipAllowed))) {
+  if (loadingSurvey || !vendorReady || (survey && !missingExternalUid && (!ipCheckReady || !ipAllowed))) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-periwinkle">
         <div className="w-10 h-10 border-4 border-violet border-t-transparent rounded-full animate-spin" />
@@ -369,7 +379,7 @@ const PreScreenerPage: React.FC = () => {
   console.log('Should block?:', survey.isExternal && (!uid || uid.trim() === ''));
   console.log('===========================');
   
-  if (survey.isExternal && (!uid || uid.trim() === '')) {
+  if (missingExternalUid) {
     console.log('UID VALIDATION FAILED - Blocking access (uid required for all external surveys)');
     return (
       <div className="min-h-screen flex items-center justify-center bg-periwinkle p-4">
@@ -617,7 +627,12 @@ const PreScreenerPage: React.FC = () => {
     }
   };
 
-  const hidePointsReward = Boolean(vendorId || survey.visibility === 'vendors_only');
+  const hidePointsReward = Boolean(
+    vendorId ||
+      user?.role === 'panelist' ||
+      survey.visibility === 'vendors_only' ||
+      survey.visibility === 'panelist_only'
+  );
 
   // Render celebration screen
   if (showCelebration) {

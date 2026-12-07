@@ -12,11 +12,11 @@ import {
 } from 'lucide-react';
 import { PlayfulCard, PlayfulButton } from '@/components/ui/playful';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
-import SurveyVisibilitySelector from '@/components/admin/SurveyVisibilitySelector';
+import SurveyVisibilitySelector, { type SurveyVisibilityOption } from '@/components/admin/SurveyVisibilitySelector';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
-import type { PreScreenerQuestion, Survey } from '@/types';
+import type { PanelistAccount, PreScreenerQuestion, Survey } from '@/types';
 
 interface CreateSurveyTabProps {
   templateList?: PreScreenerQuestion[];
@@ -32,7 +32,8 @@ const initialFormState = {
   pointsReward: 50,
   timeEstimate: 5,
   status: 'active' as 'active' | 'inactive',
-  visibility: 'all' as 'all' | 'vendors_only',
+  visibility: 'all' as SurveyVisibilityOption,
+  assignedPanelists: [] as string[],
   strictIpCheck: true,
   strictUidCheck: true,
   allowedCountries: [] as string[],
@@ -48,16 +49,38 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
   onCreated,
   onCancel,
 }) => {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const { addToast } = useToast();
 
   const [formData, setFormData] = useState(initialFormState);
   const [internalQuestions, setInternalQuestions] = useState<any[]>([]);
   const [templateList, setTemplateList] = useState<PreScreenerQuestion[]>(externalTemplates || []);
+  const [panelistsList, setPanelistsList] = useState<Array<{ id: string; name: string; email: string }>>([]);
   const [selectedPreScreeners, setSelectedPreScreeners] = useState<PreScreenerQuestion[]>([]);
   const [customPreScreeners, setCustomPreScreeners] = useState<PreScreenerQuestion[]>([]);
   const [showPreScreenerForm, setShowPreScreenerForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (user?.role !== 'admin' || !token) return;
+    let cancelled = false;
+    apiGet<{ panelists: PanelistAccount[] }>('/api/panelists', token)
+      .then((res) => {
+        if (!cancelled) {
+          setPanelistsList(
+            (res.panelists || [])
+              .filter((p) => p.isActive !== false)
+              .map((p) => ({ id: p.id, name: p.name, email: p.email }))
+          );
+        }
+      })
+      .catch(() => {
+        /* ignore if not admin or empty */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.role, token]);
 
   useEffect(() => {
     if (externalTemplates && externalTemplates.length > 0) {
@@ -167,7 +190,9 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
         '/api/surveys',
         {
           ...formData,
-          pointsReward: formData.visibility === 'vendors_only' ? 0 : formData.pointsReward,
+          pointsReward: formData.visibility === 'all' ? formData.pointsReward : 0,
+          assignedPanelists:
+            formData.visibility === 'panelist_only' ? formData.assignedPanelists : [],
           isNew: true,
           preScreener: selectedPreScreeners,
           questions: formData.isExternal ? undefined : internalQuestions,
@@ -271,8 +296,8 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
               </div>
             )}
 
-            <div className={`grid ${formData.visibility === 'vendors_only' ? 'sm:grid-cols-1' : 'sm:grid-cols-2'} gap-4`}>
-              {formData.visibility !== 'vendors_only' && (
+            <div className={`grid ${formData.visibility !== 'all' ? 'sm:grid-cols-1' : 'sm:grid-cols-2'} gap-4`}>
+              {formData.visibility === 'all' && (
                 <div>
                   <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
                     Points Reward *
@@ -365,6 +390,11 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
               onAllowedCountriesChange={(allowedCountries) =>
                 setFormData({ ...formData, allowedCountries })
               }
+              assignedPanelists={formData.assignedPanelists}
+              onAssignedPanelistsChange={(assignedPanelists) =>
+                setFormData({ ...formData, assignedPanelists })
+              }
+              panelistsList={panelistsList}
             />
 
             {/* Target Panel & Audience Targeting */}

@@ -23,7 +23,13 @@ export default function SurveyResultCard() {
   // Helper function to navigate to dashboard or login
   const navigateToDashboard = () => {
     if (user) {
-      if (user.panelType && user.panelType !== 'general') {
+      if (user.role === 'panelist') {
+        navigate('/panelist');
+      } else if (user.role === 'subadmin') {
+        navigate('/sub-admin');
+      } else if (user.role === 'admin') {
+        navigate('/admin');
+      } else if (user.panelType && user.panelType !== 'general') {
         navigate('/panels/dashboard');
       } else {
         navigate('/dashboard');

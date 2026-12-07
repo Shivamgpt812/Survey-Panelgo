@@ -1,7 +1,7 @@
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from '@/hooks/useAuth';
 import { ToastProvider } from '@/hooks/useToast';
-import { AdminRoute, SubAdminRoute, UserRoute, PanelRoute, VendorOrUserRoute } from '@/components/auth/ProtectedRoute';
+import { AdminRoute, SubAdminRoute, PanelistRoute, UserRoute, PanelRoute, VendorOrUserRoute } from '@/components/auth/ProtectedRoute';
 import { LandingPage, AuthPage, DashboardPage, SurveyPage, RewardsPage, InternalSurveyPage, ServicesPage, ServiceDetailPage, BlogPage, AboutPage, BlogDetailPage, CountryDetailPage, CountryHeroSection, SuccessPage, TerminatedPage, QuotaFullPage, SecurityBlockPage, B2BPanelPage, B2CPanelPage, PatientsCarersPage, HealthcareProfessionalsPage, PanelAuthPage, PanelDashboardPage } from '@/pages';
 import SurveyResultCard from '@/components/SurveyResultCard';
 import SurveySuccess from '@/pages/SurveySuccess';
@@ -12,6 +12,7 @@ import { WhatsAppFloat } from '@/components/ui/playful';
 import PreScreenerPage from '@/pages/PreScreenerPage';
 import AdminPage from '@/pages/AdminPage';
 import SubAdminDashboardPage from '@/pages/SubAdminDashboardPage';
+import PanelistDashboardPage from '@/pages/PanelistDashboardPage';
 import AdminUsersPage from '@/pages/AdminUsersPage';
 import AdminPanel from '@/pages/AdminPanel';
 import VendorEntryPage from '@/pages/VendorEntryPage';
@@ -140,6 +141,14 @@ function AppContent() {
             <SubAdminRoute>
               <SubAdminDashboardPage />
             </SubAdminRoute>
+          }
+        />
+        <Route
+          path="/panelist"
+          element={
+            <PanelistRoute>
+              <PanelistDashboardPage />
+            </PanelistRoute>
           }
         />
         <Route

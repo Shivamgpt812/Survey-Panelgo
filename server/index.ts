@@ -188,6 +188,7 @@ app.post('/api/auth/login', async (req, res) => {
     if (
       user.role !== 'admin' &&
       user.role !== 'subadmin' &&
+      user.role !== 'panelist' &&
       user.panelType &&
       ['b2b', 'b2c', 'patients-carers', 'healthcare-professionals'].includes(user.panelType)
     ) {
@@ -393,8 +394,8 @@ app.post('/api/panel-auth/login', async (req, res) => {
     const requestedPanel = panelType?.toLowerCase().trim();
     const userPanel = user.panelType?.toLowerCase().trim();
 
-    if (user.role === 'admin' || user.role === 'subadmin') {
-      // Admins & Sub-Admins can log in from ANY portal and are routed to their dashboard!
+    if (user.role === 'admin' || user.role === 'subadmin' || user.role === 'panelist') {
+      // Admins, Sub-Admins & Panelists can log in from ANY portal and are routed to their dashboard!
     } else if (userPanel && validPanels.includes(userPanel)) {
       if (requestedPanel && userPanel !== requestedPanel) {
         const userPanelName = panelDisplayNames[userPanel] || userPanel.toUpperCase();
@@ -734,15 +735,50 @@ app.get('/api/pre-screener-templates', (_req, res) => {
 });
 
 // ---------- Surveys ----------
+function normalizeStringIds(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  return Array.from(new Set(input.map((v) => String(v || '').trim()).filter(Boolean)));
+}
+
+function isPanelistAssignedToSurvey(survey: any, panelistId: string): boolean {
+  if (survey.visibility !== 'panelist_only') return false;
+  const assigned = Array.isArray(survey.assignedPanelists)
+    ? survey.assignedPanelists.map((id: any) => String(id).trim()).filter(Boolean)
+    : [];
+  return assigned.length === 0 || assigned.includes(panelistId);
+}
+
 app.get('/api/surveys', optionalAuth, async (req: AuthedRequest, res) => {
   try {
-    const isManager = req.user?.role === 'admin' || req.user?.role === 'subadmin';
-    const list = isManager
-      ? await Survey.find().sort({ createdAt: -1 })
-      : await Survey.find({
-          status: 'active',
-          visibility: { $ne: 'vendors_only' },
-        }).sort({ createdAt: -1 });
+    const role = req.user?.role;
+    if (role === 'admin') {
+      const list = await Survey.find().sort({ createdAt: -1 });
+      res.json({ surveys: list.map((s) => s.toJSON()) });
+      return;
+    }
+    if (role === 'subadmin') {
+      const list = await Survey.find({ visibility: { $ne: 'panelist_only' } }).sort({ createdAt: -1 });
+      res.json({ surveys: list.map((s) => s.toJSON()) });
+      return;
+    }
+    if (role === 'panelist') {
+      const pid = req.user!._id.toString();
+      const list = await Survey.find({
+        status: 'active',
+        visibility: 'panelist_only',
+        $or: [
+          { assignedPanelists: { $exists: false } },
+          { assignedPanelists: { $size: 0 } },
+          { assignedPanelists: pid },
+        ],
+      }).sort({ createdAt: -1 });
+      res.json({ surveys: list.map((s) => ({ ...s.toJSON(), pointsReward: 0 })) });
+      return;
+    }
+    const list = await Survey.find({
+      status: 'active',
+      visibility: { $nin: ['vendors_only', 'panelist_only'] },
+    }).sort({ createdAt: -1 });
     res.json({ surveys: list.map((s) => s.toJSON()) });
   } catch (e) {
     console.error(e);
@@ -762,9 +798,22 @@ app.get('/api/surveys/:id', optionalAuth, async (req: AuthedRequest, res) => {
       res.status(404).json({ error: 'Survey not found' });
       return;
     }
-    const isManager = req.user?.role === 'admin' || req.user?.role === 'subadmin';
+    const role = req.user?.role;
+    const isManager = role === 'admin' || role === 'subadmin';
     if (survey.status !== 'active' && !isManager) {
       res.status(404).json({ error: 'Survey not found' });
+      return;
+    }
+    if (survey.visibility === 'panelist_only') {
+      const canPanelistAccess =
+        role === 'admin' ||
+        (role === 'panelist' && isPanelistAssignedToSurvey(survey, req.user!._id.toString()));
+      if (!canPanelistAccess) {
+        res.status(404).json({ error: 'Survey not found' });
+        return;
+      }
+      const out = survey.toJSON();
+      res.json({ survey: role === 'panelist' ? { ...out, pointsReward: 0 } : out });
       return;
     }
     const vendorParam = String(req.query.vendor || req.query.vendorId || '').trim();
@@ -785,8 +834,14 @@ app.post('/api/surveys', requireAdminOrSubAdmin, async (req: AuthedRequest, res)
     const body = req.body as Record<string, unknown>;
     const creatorId = req.user?._id?.toString() || '';
     const creatorName = (req.user?.name || req.user?.email || '').trim();
+    const visibility = String(body.visibility || 'all');
     const doc = await Survey.create({
       ...body,
+      pointsReward:
+        visibility === 'vendors_only' || visibility === 'panelist_only'
+          ? 0
+          : Number(body.pointsReward || 0),
+      assignedPanelists: normalizeStringIds(body.assignedPanelists),
       allowedCountries: normalizeCountryCodes(body.allowedCountries),
       createdBy: creatorId,
       createdByName: creatorName,
@@ -820,6 +875,12 @@ app.patch('/api/surveys/:id', requireAdmin, async (req: AuthedRequest, res) => {
     const update = { ...(req.body || {}) } as Record<string, unknown>;
     if ('allowedCountries' in update) {
       update.allowedCountries = normalizeCountryCodes(update.allowedCountries);
+    }
+    if ('assignedPanelists' in update) {
+      update.assignedPanelists = normalizeStringIds(update.assignedPanelists);
+    }
+    if (update.visibility === 'vendors_only' || update.visibility === 'panelist_only') {
+      update.pointsReward = 0;
     }
     const survey = await Survey.findByIdAndUpdate(id, update, { new: true });
     if (!survey) {
@@ -1522,7 +1583,12 @@ app.post('/api/responses', optionalAuth, async (req: AuthedRequest, res) => {
       try {
         const userToAward = await User.findById(userId);
         if (userToAward) {
-          const rewardPts = typeof survey.pointsReward === 'number' ? survey.pointsReward : 500;
+          const rewardPts =
+            userToAward.role === 'panelist'
+              ? 0
+              : typeof survey.pointsReward === 'number'
+                ? survey.pointsReward
+                : 500;
           userToAward.points = (userToAward.points || 0) + rewardPts;
           userToAward.surveysCompleted = (userToAward.surveysCompleted || 0) + 1;
           await userToAward.save();
@@ -1644,7 +1710,9 @@ app.post('/api/internal-complete', requireAuth, async (req: AuthedRequest, res) 
         console.error('Failed to update vendor completion tracking:', vendorError);
       }
     }
-    user.points += survey.pointsReward;
+    if (user.role !== 'panelist') {
+      user.points += survey.pointsReward;
+    }
     user.surveysCompleted += 1;
     await user.save();
 
@@ -2716,7 +2784,11 @@ app.get('/api/sub-admins', requireAdmin, async (_req, res) => {
   }
 });
 
-app.post('/api/sub-admins', requireAdmin, async (req: AuthedRequest, res) => {
+async function handleCreateStaffAccount(
+  req: AuthedRequest,
+  res: express.Response,
+  opts: { role: 'subadmin' | 'panelist'; label: string; responseKey: 'subAdmin' | 'panelist' }
+) {
   try {
     const { name, email, password, phone } = req.body as {
       name?: string;
@@ -2737,12 +2809,12 @@ app.post('/api/sub-admins', requireAdmin, async (req: AuthedRequest, res) => {
     }
 
     const passwordHash = bcrypt.hashSync(password, 12);
-    const subAdmin = await User.create({
+    const created = await User.create({
       name: name.trim(),
       email: em,
       phone: (phone || '').trim(),
       passwordHash,
-      role: 'subadmin',
+      role: opts.role,
       isVerified: true,
       onboardingCompleted: true,
       isActive: true,
@@ -2751,22 +2823,26 @@ app.post('/api/sub-admins', requireAdmin, async (req: AuthedRequest, res) => {
     });
 
     await ActivityLog.create({
-      message: `Sub-Admin created: ${subAdmin.name} (${subAdmin.email})`,
+      message: `${opts.label} created: ${created.name} (${created.email})`,
       type: 'info',
     });
 
-    res.status(201).json({ subAdmin: subAdmin.toJSON() });
+    res.status(201).json({ [opts.responseKey]: created.toJSON() });
   } catch (e) {
-    console.error('Failed to create sub-admin:', e);
-    res.status(500).json({ error: 'Failed to create sub-admin' });
+    console.error(`Failed to create ${opts.label}:`, e);
+    res.status(500).json({ error: `Failed to create ${opts.label}` });
   }
-});
+}
 
-app.patch('/api/sub-admins/:id', requireAdmin, async (req, res) => {
+async function handleUpdateStaffAccount(
+  req: express.Request,
+  res: express.Response,
+  opts: { role: 'subadmin' | 'panelist'; label: string; responseKey: 'subAdmin' | 'panelist' }
+) {
   try {
     const { id } = req.params;
     if (!mongoose.isValidObjectId(id)) {
-      res.status(404).json({ error: 'Sub-admin not found' });
+      res.status(404).json({ error: `${opts.label} not found` });
       return;
     }
     const { isActive, name, phone, password } = req.body as {
@@ -2776,9 +2852,9 @@ app.patch('/api/sub-admins/:id', requireAdmin, async (req, res) => {
       password?: string;
     };
 
-    const user = await User.findOne({ _id: id, role: 'subadmin' });
+    const user = await User.findOne({ _id: id, role: opts.role });
     if (!user) {
-      res.status(404).json({ error: 'Sub-admin not found' });
+      res.status(404).json({ error: `${opts.label} not found` });
       return;
     }
 
@@ -2790,33 +2866,294 @@ app.patch('/api/sub-admins/:id', requireAdmin, async (req, res) => {
     }
 
     await user.save();
-    res.json({ subAdmin: user.toJSON() });
+    res.json({ [opts.responseKey]: user.toJSON() });
   } catch (e) {
-    console.error('Failed to update sub-admin:', e);
-    res.status(500).json({ error: 'Failed to update sub-admin' });
+    console.error(`Failed to update ${opts.label}:`, e);
+    res.status(500).json({ error: `Failed to update ${opts.label}` });
   }
-});
+}
 
-app.delete('/api/sub-admins/:id', requireAdmin, async (req, res) => {
+async function handleDeleteStaffAccount(
+  req: express.Request,
+  res: express.Response,
+  opts: { role: 'subadmin' | 'panelist'; label: string }
+) {
   try {
     const { id } = req.params;
     if (!mongoose.isValidObjectId(id)) {
-      res.status(404).json({ error: 'Sub-admin not found' });
+      res.status(404).json({ error: `${opts.label} not found` });
       return;
     }
-    const deleted = await User.findOneAndDelete({ _id: id, role: 'subadmin' });
+    const deleted = await User.findOneAndDelete({ _id: id, role: opts.role });
     if (!deleted) {
-      res.status(404).json({ error: 'Sub-admin not found' });
+      res.status(404).json({ error: `${opts.label} not found` });
       return;
     }
     await ActivityLog.create({
-      message: `Sub-Admin removed: ${deleted.name} (${deleted.email})`,
+      message: `${opts.label} removed: ${deleted.name} (${deleted.email})`,
       type: 'info',
     });
     res.json({ ok: true });
   } catch (e) {
-    console.error('Failed to delete sub-admin:', e);
-    res.status(500).json({ error: 'Failed to delete sub-admin' });
+    console.error(`Failed to delete ${opts.label}:`, e);
+    res.status(500).json({ error: `Failed to delete ${opts.label}` });
+  }
+}
+
+app.post('/api/sub-admins', requireAdmin, (req: AuthedRequest, res) =>
+  handleCreateStaffAccount(req, res, { role: 'subadmin', label: 'Sub-Admin', responseKey: 'subAdmin' })
+);
+
+app.patch('/api/sub-admins/:id', requireAdmin, (req, res) =>
+  handleUpdateStaffAccount(req, res, { role: 'subadmin', label: 'Sub-Admin', responseKey: 'subAdmin' })
+);
+
+app.delete('/api/sub-admins/:id', requireAdmin, (req, res) =>
+  handleDeleteStaffAccount(req, res, { role: 'subadmin', label: 'Sub-Admin' })
+);
+
+function buildPanelistMetrics(
+  panelistId: string,
+  allPanelistSurveys: any[],
+  responses: any[],
+  redirectLogs: any[],
+  titleMap: Map<string, string>
+) {
+  const assignedSurveys = allPanelistSurveys
+    .filter((s) => s.status === 'active' && isPanelistAssignedToSurvey(s, panelistId))
+    .map((s) => ({ ...(typeof s.toJSON === 'function' ? s.toJSON() : s), pointsReward: 0 }));
+
+  const responseStatusMap: Record<string, { code: number; label: string }> = {
+    complete: { code: 1, label: 'Completed' },
+    terminate: { code: 2, label: 'Terminated' },
+    quota_full: { code: 3, label: 'Quota Full' },
+  };
+
+  const userResponses = responses.filter((r) => String(r.userId || '') === panelistId);
+  const userLogs = redirectLogs.filter((l) => String(l.uid || '') === panelistId);
+
+  const merged: Array<{
+    id: string;
+    surveyId: string;
+    surveyTitle: string;
+    pid: string;
+    status: number;
+    statusText: string;
+    ipAddress: string;
+    source: 'response' | 'redirect';
+    createdAt: string | Date;
+  }> = [];
+
+  for (const log of userLogs) {
+    const sid = String(log.surveyId || '');
+    const st = Number(log.status);
+    merged.push({
+      id: `log_${String(log._id || log.id)}`,
+      surveyId: sid,
+      surveyTitle: (sid && titleMap.get(sid)) || (log.pid ? `Survey (${log.pid})` : 'Survey'),
+      pid: String(log.pid || '-'),
+      status: st,
+      statusText: String(log.statusText || 'Unknown'),
+      ipAddress: String(log.ipAddress || '-'),
+      source: 'redirect',
+      createdAt: log.createdAt,
+    });
+  }
+
+  for (const resp of userResponses) {
+    const mapped = responseStatusMap[String(resp.status || '')] || { code: 2, label: 'Terminated' };
+    const sid = String(resp.surveyId || '');
+    const respTime = new Date(resp.createdAt || resp.timestamp || Date.now()).getTime();
+    const alreadyLogged = merged.some(
+      (item) =>
+        item.surveyId === sid &&
+        item.status === mapped.code &&
+        Math.abs(new Date(item.createdAt).getTime() - respTime) < 15000
+    );
+    if (alreadyLogged) continue;
+
+    merged.push({
+      id: `resp_${String(resp._id || resp.id)}`,
+      surveyId: sid,
+      surveyTitle: (sid && titleMap.get(sid)) || 'Survey',
+      pid: sid ? sid.slice(-6) : '-',
+      status: mapped.code,
+      statusText: mapped.label,
+      ipAddress: '-',
+      source: 'response',
+      createdAt: resp.createdAt || resp.timestamp,
+    });
+  }
+
+  merged.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  const stats = {
+    assignedSurveyCount: assignedSurveys.length,
+    totalAttempts: merged.length,
+    completes: merged.filter((m) => m.status === 1).length,
+    terminates: merged.filter((m) => m.status === 2).length,
+    quotaFull: merged.filter((m) => m.status === 3).length,
+    securityTerminated: merged.filter((m) => m.status === 4).length,
+  };
+
+  return { assignedSurveys, records: merged, stats };
+}
+
+app.get('/api/panelists', requireAdmin, async (_req, res) => {
+  try {
+    const [panelists, allSurveys] = await Promise.all([
+      User.find({ role: 'panelist' }).sort({ createdAt: -1 }),
+      Survey.find().sort({ createdAt: -1 }),
+    ]);
+
+    const panelistIds = panelists.map((u) => u._id.toString());
+    const [responses, redirectLogs] = panelistIds.length
+      ? await Promise.all([
+          Response.find({ userId: { $in: panelistIds } }).sort({ createdAt: -1 }).lean(),
+          SurveyRedirectLogs.find({ uid: { $in: panelistIds } }).sort({ createdAt: -1 }).lean(),
+        ])
+      : [[], []];
+
+    const titleMap = new Map<string, string>();
+    for (const s of allSurveys) {
+      titleMap.set(s._id.toString(), s.title);
+    }
+
+    const panelistSurveys = allSurveys.filter((s) => s.visibility === 'panelist_only');
+
+    const enriched = panelists.map((p) => {
+      const pid = p._id.toString();
+      const metrics = buildPanelistMetrics(pid, panelistSurveys, responses, redirectLogs, titleMap);
+      return {
+        ...p.toJSON(),
+        stats: metrics.stats,
+      };
+    });
+
+    res.json({
+      panelists: enriched,
+      surveys: allSurveys.map((s) => s.toJSON()),
+    });
+  } catch (e) {
+    console.error('Failed to load panelists:', e);
+    res.status(500).json({ error: 'Failed to load panelists' });
+  }
+});
+
+app.post('/api/panelists', requireAdmin, (req: AuthedRequest, res) =>
+  handleCreateStaffAccount(req, res, { role: 'panelist', label: 'Panelist', responseKey: 'panelist' })
+);
+
+app.patch('/api/panelists/:id', requireAdmin, (req, res) =>
+  handleUpdateStaffAccount(req, res, { role: 'panelist', label: 'Panelist', responseKey: 'panelist' })
+);
+
+app.delete('/api/panelists/:id', requireAdmin, (req, res) =>
+  handleDeleteStaffAccount(req, res, { role: 'panelist', label: 'Panelist' })
+);
+
+app.post('/api/panelists/assign-survey', requireAdmin, async (req, res) => {
+  try {
+    const { surveyId, panelistIds } = req.body as {
+      surveyId?: string;
+      panelistIds?: string[];
+    };
+    if (!surveyId || !mongoose.isValidObjectId(surveyId)) {
+      res.status(400).json({ error: 'Valid surveyId is required' });
+      return;
+    }
+
+    const normalizedIds = normalizeStringIds(panelistIds).filter((id) => id !== 'ALL');
+    const survey = await Survey.findByIdAndUpdate(
+      surveyId,
+      {
+        visibility: 'panelist_only',
+        assignedPanelists: normalizedIds,
+        pointsReward: 0,
+      },
+      { new: true }
+    );
+    if (!survey) {
+      res.status(404).json({ error: 'Survey not found' });
+      return;
+    }
+
+    await ActivityLog.create({
+      message: `Survey "${survey.title}" assigned to ${normalizedIds.length > 0 ? `${normalizedIds.length} panelist(s)` : 'all panelists'}`,
+      type: 'info',
+    });
+
+    res.json({ survey: survey.toJSON() });
+  } catch (e) {
+    console.error('Failed to assign survey to panelists:', e);
+    res.status(500).json({ error: 'Failed to assign survey to panelists' });
+  }
+});
+
+app.post('/api/panelists/unassign-survey', requireAdmin, async (req, res) => {
+  try {
+    const { surveyId } = req.body as { surveyId?: string };
+    if (!surveyId || !mongoose.isValidObjectId(surveyId)) {
+      res.status(400).json({ error: 'Valid surveyId is required' });
+      return;
+    }
+    const survey = await Survey.findByIdAndUpdate(
+      surveyId,
+      { visibility: 'all', assignedPanelists: [] },
+      { new: true }
+    );
+    if (!survey) {
+      res.status(404).json({ error: 'Survey not found' });
+      return;
+    }
+    res.json({ survey: survey.toJSON() });
+  } catch (e) {
+    console.error('Failed to unassign survey from panelists:', e);
+    res.status(500).json({ error: 'Failed to unassign survey from panelists' });
+  }
+});
+
+app.get('/api/panelist/dashboard', requireAuth, async (req: AuthedRequest, res) => {
+  try {
+    const role = req.user?.role;
+    if (role !== 'panelist' && role !== 'admin') {
+      res.status(403).json({ error: 'Forbidden' });
+      return;
+    }
+
+    const targetPanelistId =
+      role === 'admin' && req.query.panelistId
+        ? String(req.query.panelistId)
+        : req.user!._id.toString();
+
+    const [allSurveys, responses, redirectLogs] = await Promise.all([
+      Survey.find().sort({ createdAt: -1 }),
+      Response.find({ userId: targetPanelistId }).sort({ createdAt: -1 }).lean(),
+      SurveyRedirectLogs.find({ uid: targetPanelistId }).sort({ createdAt: -1 }).limit(500).lean(),
+    ]);
+
+    const titleMap = new Map<string, string>();
+    for (const s of allSurveys) {
+      titleMap.set(s._id.toString(), s.title);
+    }
+
+    const panelistSurveys = allSurveys.filter((s) => s.visibility === 'panelist_only');
+    const metrics = buildPanelistMetrics(
+      targetPanelistId,
+      panelistSurveys,
+      responses,
+      redirectLogs,
+      titleMap
+    );
+
+    res.json({
+      surveys: metrics.assignedSurveys,
+      stats: metrics.stats,
+      records: metrics.records,
+    });
+  } catch (e) {
+    console.error('Failed to load panelist dashboard:', e);
+    res.status(500).json({ error: 'Failed to load panelist dashboard' });
   }
 });
 
@@ -2824,7 +3161,7 @@ app.get('/api/sub-admin/dashboard', requireAdminOrSubAdmin, async (req: AuthedRe
   try {
     const [vendors, surveys] = await Promise.all([
       Vendor.find().sort({ createdAt: -1 }),
-      Survey.find({ status: 'active' }).sort({ createdAt: -1 }),
+      Survey.find({ status: 'active', visibility: { $ne: 'panelist_only' } }).sort({ createdAt: -1 }),
     ]);
 
     const vendorIds = vendors.map((v) => v._id.toString());

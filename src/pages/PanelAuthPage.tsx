@@ -172,6 +172,11 @@ export const PanelAuthPage: React.FC = () => {
           navigate('/sub-admin');
           return;
         }
+        if (res.user.role === 'panelist') {
+          addToast(`Welcome back, ${res.user.name}! 🎉`, 'success');
+          navigate('/panelist');
+          return;
+        }
 
         if (res.needsOnboarding) {
           addToast('Welcome! Please complete your panelist profile.', 'info');

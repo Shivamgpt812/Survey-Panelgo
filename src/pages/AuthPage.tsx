@@ -90,6 +90,8 @@ const AuthPage: React.FC = () => {
         navigate('/admin');
       } else if (result.user.role === 'subadmin') {
         navigate('/sub-admin');
+      } else if (result.user.role === 'panelist') {
+        navigate('/panelist');
       } else {
         navigate('/dashboard');
       }
@@ -276,6 +278,8 @@ const AuthPage: React.FC = () => {
                 navigate('/admin');
               } else if (result.user.role === 'subadmin') {
                 navigate('/sub-admin');
+              } else if (result.user.role === 'panelist') {
+                navigate('/panelist');
               } else {
                 navigate('/dashboard');
               }

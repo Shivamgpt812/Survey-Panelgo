@@ -4,7 +4,7 @@ export interface User {
   email: string;
   phone?: string;
   password?: string;
-  role: "user" | "admin" | "subadmin";
+  role: "user" | "admin" | "subadmin" | "panelist";
   isActive?: boolean;
   points: number;
   surveysCompleted: number;
@@ -44,7 +44,8 @@ export interface Survey {
   pointsReward: number;
   timeEstimate: number;
   status: "active" | "inactive";
-  visibility?: "all" | "vendors_only";
+  visibility?: "all" | "vendors_only" | "panelist_only";
+  assignedPanelists?: string[];
   strictIpCheck?: boolean;
   strictUidCheck?: boolean;
   allowedCountries?: string[];
@@ -128,6 +129,19 @@ export interface SubAdminStats {
 
 export interface SubAdminAccount extends User {
   stats?: SubAdminStats;
+}
+
+export interface PanelistStats {
+  assignedSurveyCount: number;
+  totalAttempts: number;
+  completes: number;
+  terminates: number;
+  quotaFull: number;
+  securityTerminated: number;
+}
+
+export interface PanelistAccount extends User {
+  stats?: PanelistStats;
 }
 
 export interface SurveyResponseRecord {

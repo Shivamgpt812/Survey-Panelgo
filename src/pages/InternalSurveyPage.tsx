@@ -50,6 +50,20 @@ const InternalSurveyPage: React.FC = () => {
   console.log('=================================');
 
   const [survey, setSurvey] = useState<Survey | undefined>(undefined);
+  const dashboardPath =
+    user?.role === 'panelist'
+      ? '/panelist'
+      : user?.role === 'subadmin'
+      ? '/sub-admin'
+      : user?.role === 'admin'
+      ? '/admin'
+      : '/dashboard';
+  const hidePointsReward = Boolean(
+    vendorId ||
+      user?.role === 'panelist' ||
+      survey?.visibility === 'vendors_only' ||
+      survey?.visibility === 'panelist_only'
+  );
   const [vendor, setVendor] = useState<Vendor | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [ipCheckReady, setIpCheckReady] = useState(false);
@@ -174,7 +188,7 @@ const InternalSurveyPage: React.FC = () => {
           <AlertCircle className="w-16 h-16 text-navy-light mx-auto mb-4" />
           <h2 className="font-outfit font-bold text-2xl text-navy mb-2">Survey Not Found</h2>
           <p className="font-jakarta text-navy-light mb-6">The survey you're looking for doesn't exist.</p>
-          <PlayfulButton onClick={() => navigate('/dashboard')}>Back to Dashboard</PlayfulButton>
+          <PlayfulButton onClick={() => navigate(dashboardPath)}>Back to Dashboard</PlayfulButton>
         </PlayfulCard>
       </div>
     );
@@ -195,7 +209,7 @@ const InternalSurveyPage: React.FC = () => {
           <p className="font-jakarta text-navy-light mb-6">This internal survey doesn't have any questions yet.</p>
           <p className="font-mono text-xs text-navy-light mt-4">Survey ID: {survey.id}</p>
           <p className="font-mono text-xs text-navy-light">Survey Title: {survey.title}</p>
-          <PlayfulButton onClick={() => navigate('/dashboard')}>Back to Dashboard</PlayfulButton>
+          <PlayfulButton onClick={() => navigate(dashboardPath)}>Back to Dashboard</PlayfulButton>
         </PlayfulCard>
       </div>
     );
@@ -231,7 +245,7 @@ const InternalSurveyPage: React.FC = () => {
             You've successfully completed the <span className="font-bold text-navy">{survey.title}</span>.
           </p>
 
-          {!(vendorId || survey.visibility === 'vendors_only') && (
+          {!hidePointsReward && (
             <div className="flex items-center justify-center gap-2 mb-8 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
               <Coins className="w-8 h-8 text-violet" />
               <span className="font-outfit font-bold text-3xl text-violet">+{survey.pointsReward}</span>
@@ -239,7 +253,7 @@ const InternalSurveyPage: React.FC = () => {
             </div>
           )}
 
-          <PlayfulButton variant="primary" className="w-full" onClick={() => navigate('/dashboard')}>
+          <PlayfulButton variant="primary" className="w-full" onClick={() => navigate(dashboardPath)}>
             Back to Dashboard
           </PlayfulButton>
         </PlayfulCard>
@@ -322,7 +336,7 @@ const InternalSurveyPage: React.FC = () => {
         console.error('Failed to complete tracking on exit:', error);
       }
     }
-    navigate('/dashboard');
+    navigate(dashboardPath);
   };
 
   const handleSubmit = async () => {
@@ -416,7 +430,7 @@ const InternalSurveyPage: React.FC = () => {
           console.error('Tracking also failed:', trackingError);
           addToast('Survey completion failed', 'error');
           // Fallback to dashboard
-          navigate('/dashboard');
+          navigate(dashboardPath);
         }
       }
     }
@@ -445,7 +459,7 @@ const InternalSurveyPage: React.FC = () => {
             You've successfully completed the <span className="font-bold text-navy">{survey.title}</span>.
           </p>
 
-          {!(vendorId || survey.visibility === 'vendors_only') && (
+          {!hidePointsReward && (
             <div className="flex items-center justify-center gap-2 mb-8 p-4 bg-yellow/30 border-2 border-navy rounded-2xl">
               <Coins className="w-8 h-8 text-violet" />
               <span className="font-outfit font-bold text-3xl text-violet">+{survey.pointsReward}</span>
@@ -453,7 +467,7 @@ const InternalSurveyPage: React.FC = () => {
             </div>
           )}
 
-          <PlayfulButton variant="primary" className="w-full" onClick={() => navigate('/dashboard')}>
+          <PlayfulButton variant="primary" className="w-full" onClick={() => navigate(dashboardPath)}>
             Back to Dashboard
           </PlayfulButton>
         </PlayfulCard>
@@ -488,7 +502,7 @@ const InternalSurveyPage: React.FC = () => {
             </span>
           </div>
 
-          {!(vendorId || survey.visibility === 'vendors_only') ? (
+          {!hidePointsReward ? (
             <div className="flex items-center gap-2 px-3 py-2 bg-yellow border-2 border-navy rounded-pill shrink-0">
               <Coins className="w-4 h-4 text-navy" />
               <span className="font-outfit font-bold text-sm text-navy">{survey.pointsReward} pts</span>

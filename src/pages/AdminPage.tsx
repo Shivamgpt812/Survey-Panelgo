@@ -33,6 +33,7 @@ import {
   LayoutDashboard,
   ShieldAlert,
   ShieldCheck,
+  UserCheck,
 } from 'lucide-react';
 import { PlayfulButton, PlayfulCard, PlayfulBadge } from '@/components/ui/playful';
 import { DecorativeBlob, DotGrid, IconCircle } from '@/components/decorations';
@@ -48,14 +49,16 @@ import type {
   Vendor,
   SurveyResponseRecord,
   ActivityLogEntry,
+  PanelistAccount,
 } from '@/types';
 import { downloadExcel } from '@/lib/excel';
 import SurveyLogs from '@/components/admin/SurveyLogs';
 import RedirectAnalytics from '@/components/admin/RedirectAnalytics';
 import RegisteredUsersTab from '@/components/admin/RegisteredUsersTab';
 import SubAdminsTab from '@/components/admin/SubAdminsTab';
+import PanelistsTab from '@/components/admin/PanelistsTab';
 import CreateSurveyTab from '@/components/admin/CreateSurveyTab';
-import SurveyVisibilitySelector from '@/components/admin/SurveyVisibilitySelector';
+import SurveyVisibilitySelector, { type SurveyVisibilityOption } from '@/components/admin/SurveyVisibilitySelector';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
 import {
   LineChart,
@@ -99,14 +102,15 @@ const AdminPage: React.FC = () => {
   
   // Get initial tab from URL parameter, default to 'dashboard'
   const initialTab = (searchParams.get('tab') as any) || 'dashboard';
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'surveys' | 'create' | 'vendors' | 'edit' | 'logs' | 'survey-logs' | 'redirect-analytics' | 'users' | 'sub-admins'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'surveys' | 'create' | 'vendors' | 'edit' | 'logs' | 'survey-logs' | 'redirect-analytics' | 'users' | 'sub-admins' | 'panelists'>(initialTab);
   const [editingSurveyId, setEditingSurveyId] = useState<string | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [panelistsList, setPanelistsList] = useState<Array<{ id: string; name: string; email: string }>>([]);
 
   const loadDashboardData = useCallback(async () => {
     if (!token) return;
     try {
-      const [sRes, vRes, aRes, rRes, logsRes, tRes] = await Promise.all([
+      const [sRes, vRes, aRes, rRes, logsRes, tRes, pRes] = await Promise.all([
         apiGet<{ surveys: Survey[] }>('/api/surveys', token),
         apiGet<{ vendors: Vendor[] }>('/api/vendors'),
         apiGet<{
@@ -116,6 +120,7 @@ const AdminPage: React.FC = () => {
         apiGet<{ responses: SurveyResponseRecord[] }>('/api/responses', token),
         apiGet<{ logs: ActivityLogEntry[] }>('/api/activity-logs?limit=50', token),
         apiGet<{ templates: PreScreenerQuestion[] }>('/api/pre-screener-templates', token),
+        apiGet<{ panelists: PanelistAccount[] }>('/api/panelists', token).catch(() => ({ panelists: [] })),
       ]);
       setSurveys(sRes.surveys);
       setVendors(vRes.vendors);
@@ -124,6 +129,11 @@ const AdminPage: React.FC = () => {
       setResponses(rRes.responses);
       setActivityLogs(logsRes.logs);
       setTemplateList(tRes.templates);
+      setPanelistsList(
+        (pRes.panelists || [])
+          .filter((p) => p.isActive !== false)
+          .map((p) => ({ id: p.id, name: p.name, email: p.email }))
+      );
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Failed to load', 'error');
     }
@@ -144,7 +154,8 @@ const AdminPage: React.FC = () => {
     pointsReward: 50,
     timeEstimate: 5,
     status: 'active' as 'active' | 'inactive',
-    visibility: 'all' as 'all' | 'vendors_only',
+    visibility: 'all' as SurveyVisibilityOption,
+    assignedPanelists: [] as string[],
     strictIpCheck: true,
     strictUidCheck: true,
     allowedCountries: [] as string[],
@@ -286,7 +297,8 @@ const AdminPage: React.FC = () => {
       pointsReward: survey.pointsReward,
       timeEstimate: survey.timeEstimate,
       status: survey.status,
-      visibility: survey.visibility || 'all',
+      visibility: (survey.visibility || 'all') as SurveyVisibilityOption,
+      assignedPanelists: survey.assignedPanelists || [],
       strictIpCheck: survey.strictIpCheck !== false,
       strictUidCheck: survey.strictUidCheck !== false,
       allowedCountries: survey.allowedCountries || [],
@@ -309,7 +321,9 @@ const AdminPage: React.FC = () => {
         `/api/surveys/${editingSurveyId}`,
         {
           ...formData,
-          pointsReward: formData.visibility === 'vendors_only' ? 0 : formData.pointsReward,
+          pointsReward: formData.visibility === 'all' ? formData.pointsReward : 0,
+          assignedPanelists:
+            formData.visibility === 'panelist_only' ? formData.assignedPanelists : [],
           preScreener: selectedPreScreeners,
           questions: formData.isExternal ? undefined : internalQuestions,
         },
@@ -597,6 +611,16 @@ const AdminPage: React.FC = () => {
               Sub-Admins
             </button>
             <button
+              onClick={() => setActiveTab('panelists')}
+              className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-jakarta text-sm font-medium transition-all ${activeTab === 'panelists'
+                ? 'bg-violet text-white shadow-hard'
+                : 'text-navy hover:bg-periwinkle'
+                }`}
+            >
+              <UserCheck className="w-4 h-4" />
+              Panelists
+            </button>
+            <button
               onClick={() => setActiveTab('logs')}
               className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl font-jakarta text-sm font-medium transition-all ${activeTab === 'logs'
                 ? 'bg-violet text-white shadow-hard'
@@ -691,6 +715,7 @@ const AdminPage: React.FC = () => {
                   { id: 'vendors', label: 'Vendors', icon: Store },
                   { id: 'users', label: 'Registered Users', icon: Users },
                   { id: 'sub-admins', label: 'Sub-Admins', icon: ShieldCheck },
+                  { id: 'panelists', label: 'Panelists', icon: UserCheck },
                   { id: 'logs', label: 'Activity Logs', icon: ClipboardList },
                   { id: 'survey-logs', label: 'Survey Logs', icon: Activity },
                   { id: 'redirect-analytics', label: 'Redirect Analytics', icon: BarChart3 },
@@ -1066,8 +1091,21 @@ const AdminPage: React.FC = () => {
                         <PlayfulBadge variant={survey.status === 'active' ? 'green' : 'pink'} size="sm">
                           {survey.status}
                         </PlayfulBadge>
-                        <PlayfulBadge variant={survey.visibility === 'vendors_only' ? 'yellow' : 'violet'} size="sm">
-                          {survey.visibility === 'vendors_only' ? 'Vendors Only' : 'All Users'}
+                        <PlayfulBadge
+                          variant={
+                            survey.visibility === 'vendors_only'
+                              ? 'yellow'
+                              : survey.visibility === 'panelist_only'
+                              ? 'mint'
+                              : 'violet'
+                          }
+                          size="sm"
+                        >
+                          {survey.visibility === 'vendors_only'
+                            ? 'Vendors Only'
+                            : survey.visibility === 'panelist_only'
+                            ? 'Panelists Only'
+                            : 'All Users'}
                         </PlayfulBadge>
                         {survey.allowedCountries && survey.allowedCountries.length > 0 && (
                           <PlayfulBadge variant="gray" size="sm">
@@ -1121,7 +1159,7 @@ const AdminPage: React.FC = () => {
                         <Clock className="w-4 h-4 text-navy-light" />
                         <span className="font-mono text-xs text-navy-light">{survey.timeEstimate}m</span>
                       </div>
-                      {survey.visibility !== 'vendors_only' && (
+                      {survey.visibility === 'all' && (
                         <div className="flex items-center gap-1">
                           <Coins className="w-4 h-4 text-violet" />
                           <span className="font-mono text-xs font-bold text-violet">{survey.pointsReward}</span>
@@ -1288,8 +1326,8 @@ const AdminPage: React.FC = () => {
                       />
                     </div>
 
-                    <div className={`grid ${formData.visibility === 'vendors_only' ? 'sm:grid-cols-1' : 'sm:grid-cols-2'} gap-4`}>
-                      {formData.visibility !== 'vendors_only' && (
+                    <div className={`grid ${formData.visibility !== 'all' ? 'sm:grid-cols-1' : 'sm:grid-cols-2'} gap-4`}>
+                      {formData.visibility === 'all' && (
                         <div>
                           <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
                             Points Reward *
@@ -1330,6 +1368,11 @@ const AdminPage: React.FC = () => {
                       onAllowedCountriesChange={(allowedCountries) =>
                         setFormData({ ...formData, allowedCountries })
                       }
+                      assignedPanelists={formData.assignedPanelists}
+                      onAssignedPanelistsChange={(assignedPanelists) =>
+                        setFormData({ ...formData, assignedPanelists })
+                      }
+                      panelistsList={panelistsList}
                     />
                   </div>
                 </PlayfulCard>
@@ -1859,6 +1902,11 @@ const AdminPage: React.FC = () => {
           {/* SUB-ADMINS TAB */}
           {activeTab === 'sub-admins' && (
             <SubAdminsTab />
+          )}
+
+          {/* PANELISTS TAB */}
+          {activeTab === 'panelists' && (
+            <PanelistsTab onSurveysChanged={loadDashboardData} />
           )}
         </main>
       </div>

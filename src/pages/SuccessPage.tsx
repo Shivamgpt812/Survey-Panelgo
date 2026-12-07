@@ -2,10 +2,12 @@ import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import SurveyResultCard from '@/components/SurveyResultCard';
+import { useAuth } from '@/hooks/useAuth';
 
 export default function SuccessPage() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { user } = useAuth();
   const params = new URLSearchParams(location.search);
   const hasVendorLookup = Boolean(
     params.get('uid') || params.get('UID') || params.get('user_id') || params.get('rid') || params.get('redirect') || params.get('vendorId')
@@ -57,7 +59,7 @@ export default function SuccessPage() {
         
         <div className="space-y-3">
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => navigate(user?.role === 'panelist' ? '/panelist' : '/dashboard')}
             className="w-full bg-green-600 hover:bg-green-700 text-white font-semibold py-3 px-4 rounded-lg transition duration-200"
           >
             Go to Dashboard

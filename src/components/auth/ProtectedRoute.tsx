@@ -9,13 +9,13 @@ import { BrandLogo } from '@/components/brand/BrandLogo';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
-  allowedRoles?: ('user' | 'admin' | 'subadmin')[];
+  allowedRoles?: ('user' | 'admin' | 'subadmin' | 'panelist')[];
   redirectTo?: string;
 }
 
 export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   children,
-  allowedRoles = ['user', 'admin', 'subadmin'],
+  allowedRoles = ['user', 'admin', 'subadmin', 'panelist'],
   redirectTo,
 }) => {
   const { isAuthenticated, user, isLoading } = useAuth();
@@ -62,6 +62,14 @@ export const SubAdminRoute: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 };
 
+export const PanelistRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  return (
+    <ProtectedRoute allowedRoles={['panelist', 'admin']} redirectTo="/auth">
+      {children}
+    </ProtectedRoute>
+  );
+};
+
 export const UserRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
     <ProtectedRoute allowedRoles={['user', 'admin']} redirectTo="/">
@@ -77,7 +85,11 @@ export const VendorOrUserRoute: React.FC<{ children: React.ReactNode }> = ({ chi
   if (hasVendorParam) {
     return <>{children}</>;
   }
-  return <UserRoute>{children}</UserRoute>;
+  return (
+    <ProtectedRoute allowedRoles={['user', 'admin', 'panelist']} redirectTo="/">
+      {children}
+    </ProtectedRoute>
+  );
 };
 
 export const PanelRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -139,10 +151,11 @@ const AccessDeniedPage: React.FC = () => {
             onClick={() => {
               if (user?.role === 'admin') window.location.href = '/admin';
               else if (user?.role === 'subadmin') window.location.href = '/sub-admin';
+              else if (user?.role === 'panelist') window.location.href = '/panelist';
               else window.location.href = '/dashboard';
             }}
           >
-            Go to {user?.role === 'admin' ? 'Admin Panel' : user?.role === 'subadmin' ? 'Sub-Admin Dashboard' : 'Dashboard'}
+            Go to {user?.role === 'admin' ? 'Admin Panel' : user?.role === 'subadmin' ? 'Sub-Admin Dashboard' : user?.role === 'panelist' ? 'Panelist Dashboard' : 'Dashboard'}
           </PlayfulButton>
 
           <PlayfulButton
