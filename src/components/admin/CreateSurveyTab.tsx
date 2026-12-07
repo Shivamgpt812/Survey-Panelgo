@@ -16,7 +16,7 @@ import SurveyVisibilitySelector, { type SurveyVisibilityOption } from '@/compone
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
-import type { PanelistAccount, PreScreenerQuestion, Survey } from '@/types';
+import type { PreScreenerQuestion, Survey } from '@/types';
 
 interface CreateSurveyTabProps {
   templateList?: PreScreenerQuestion[];
@@ -33,7 +33,6 @@ const initialFormState = {
   timeEstimate: 5,
   status: 'active' as 'active' | 'inactive',
   visibility: 'all' as SurveyVisibilityOption,
-  assignedPanelists: [] as string[],
   strictIpCheck: true,
   strictUidCheck: true,
   allowedCountries: [] as string[],
@@ -49,38 +48,16 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
   onCreated,
   onCancel,
 }) => {
-  const { token, user } = useAuth();
+  const { token } = useAuth();
   const { addToast } = useToast();
 
   const [formData, setFormData] = useState(initialFormState);
   const [internalQuestions, setInternalQuestions] = useState<any[]>([]);
   const [templateList, setTemplateList] = useState<PreScreenerQuestion[]>(externalTemplates || []);
-  const [panelistsList, setPanelistsList] = useState<Array<{ id: string; name: string; email: string }>>([]);
   const [selectedPreScreeners, setSelectedPreScreeners] = useState<PreScreenerQuestion[]>([]);
   const [customPreScreeners, setCustomPreScreeners] = useState<PreScreenerQuestion[]>([]);
   const [showPreScreenerForm, setShowPreScreenerForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  useEffect(() => {
-    if (user?.role !== 'admin' || !token) return;
-    let cancelled = false;
-    apiGet<{ panelists: PanelistAccount[] }>('/api/panelists', token)
-      .then((res) => {
-        if (!cancelled) {
-          setPanelistsList(
-            (res.panelists || [])
-              .filter((p) => p.isActive !== false)
-              .map((p) => ({ id: p.id, name: p.name, email: p.email }))
-          );
-        }
-      })
-      .catch(() => {
-        /* ignore if not admin or empty */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [user?.role, token]);
 
   useEffect(() => {
     if (externalTemplates && externalTemplates.length > 0) {
@@ -191,8 +168,7 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
         {
           ...formData,
           pointsReward: formData.visibility === 'all' ? formData.pointsReward : 0,
-          assignedPanelists:
-            formData.visibility === 'panelist_only' ? formData.assignedPanelists : [],
+          assignedPanelists: [],
           isNew: true,
           preScreener: selectedPreScreeners,
           questions: formData.isExternal ? undefined : internalQuestions,
@@ -390,11 +366,6 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
               onAllowedCountriesChange={(allowedCountries) =>
                 setFormData({ ...formData, allowedCountries })
               }
-              assignedPanelists={formData.assignedPanelists}
-              onAssignedPanelistsChange={(assignedPanelists) =>
-                setFormData({ ...formData, assignedPanelists })
-              }
-              panelistsList={panelistsList}
             />
 
             {/* Target Panel & Audience Targeting */}

@@ -201,7 +201,7 @@ const PanelistDashboardPage: React.FC = () => {
               </PlayfulButton>
             )}
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-periwinkle border border-navy/20 text-xs font-outfit font-bold text-navy">
-              <UserCheck className="w-3.5 h-3.5 text-teal" />
+              <UserCheck className="w-3.5 h-3.5 text-emerald-700" />
               <span>{isAdminInspecting ? 'Inspecting Panelist' : user?.name}</span>
             </div>
             <PlayfulButton
@@ -277,18 +277,18 @@ const PanelistDashboardPage: React.FC = () => {
             <p className="font-jakarta text-xs text-navy-light">Total Attempts</p>
           </PlayfulCard>
           <PlayfulCard className="p-4 text-center">
-            <CheckCircle2 className="w-4 h-4 text-green mx-auto mb-1" />
-            <p className="font-outfit font-bold text-2xl text-green">{stats.completes}</p>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 mx-auto mb-1" />
+            <p className="font-outfit font-bold text-2xl text-emerald-600">{stats.completes}</p>
             <p className="font-jakarta text-xs text-navy-light">Completed</p>
           </PlayfulCard>
           <PlayfulCard className="p-4 text-center">
-            <XCircle className="w-4 h-4 text-pink mx-auto mb-1" />
-            <p className="font-outfit font-bold text-2xl text-pink">{stats.terminates}</p>
+            <XCircle className="w-4 h-4 text-rose-500 mx-auto mb-1" />
+            <p className="font-outfit font-bold text-2xl text-rose-600">{stats.terminates}</p>
             <p className="font-jakarta text-xs text-navy-light">Terminated</p>
           </PlayfulCard>
           <PlayfulCard className="p-4 text-center">
-            <AlertTriangle className="w-4 h-4 text-yellow mx-auto mb-1" />
-            <p className="font-outfit font-bold text-2xl text-yellow">{stats.quotaFull}</p>
+            <AlertTriangle className="w-4 h-4 text-amber-500 mx-auto mb-1" />
+            <p className="font-outfit font-bold text-2xl text-amber-600">{stats.quotaFull}</p>
             <p className="font-jakarta text-xs text-navy-light">Quota Full</p>
           </PlayfulCard>
           <PlayfulCard className="p-4 text-center">

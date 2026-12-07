@@ -49,7 +49,6 @@ import type {
   Vendor,
   SurveyResponseRecord,
   ActivityLogEntry,
-  PanelistAccount,
 } from '@/types';
 import { downloadExcel } from '@/lib/excel';
 import SurveyLogs from '@/components/admin/SurveyLogs';
@@ -105,12 +104,11 @@ const AdminPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'surveys' | 'create' | 'vendors' | 'edit' | 'logs' | 'survey-logs' | 'redirect-analytics' | 'users' | 'sub-admins' | 'panelists'>(initialTab);
   const [editingSurveyId, setEditingSurveyId] = useState<string | null>(null);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
-  const [panelistsList, setPanelistsList] = useState<Array<{ id: string; name: string; email: string }>>([]);
 
   const loadDashboardData = useCallback(async () => {
     if (!token) return;
     try {
-      const [sRes, vRes, aRes, rRes, logsRes, tRes, pRes] = await Promise.all([
+      const [sRes, vRes, aRes, rRes, logsRes, tRes] = await Promise.all([
         apiGet<{ surveys: Survey[] }>('/api/surveys', token),
         apiGet<{ vendors: Vendor[] }>('/api/vendors'),
         apiGet<{
@@ -120,7 +118,6 @@ const AdminPage: React.FC = () => {
         apiGet<{ responses: SurveyResponseRecord[] }>('/api/responses', token),
         apiGet<{ logs: ActivityLogEntry[] }>('/api/activity-logs?limit=50', token),
         apiGet<{ templates: PreScreenerQuestion[] }>('/api/pre-screener-templates', token),
-        apiGet<{ panelists: PanelistAccount[] }>('/api/panelists', token).catch(() => ({ panelists: [] })),
       ]);
       setSurveys(sRes.surveys);
       setVendors(vRes.vendors);
@@ -129,11 +126,6 @@ const AdminPage: React.FC = () => {
       setResponses(rRes.responses);
       setActivityLogs(logsRes.logs);
       setTemplateList(tRes.templates);
-      setPanelistsList(
-        (pRes.panelists || [])
-          .filter((p) => p.isActive !== false)
-          .map((p) => ({ id: p.id, name: p.name, email: p.email }))
-      );
     } catch (e) {
       addToast(e instanceof Error ? e.message : 'Failed to load', 'error');
     }
@@ -155,7 +147,6 @@ const AdminPage: React.FC = () => {
     timeEstimate: 5,
     status: 'active' as 'active' | 'inactive',
     visibility: 'all' as SurveyVisibilityOption,
-    assignedPanelists: [] as string[],
     strictIpCheck: true,
     strictUidCheck: true,
     allowedCountries: [] as string[],
@@ -298,7 +289,6 @@ const AdminPage: React.FC = () => {
       timeEstimate: survey.timeEstimate,
       status: survey.status,
       visibility: (survey.visibility || 'all') as SurveyVisibilityOption,
-      assignedPanelists: survey.assignedPanelists || [],
       strictIpCheck: survey.strictIpCheck !== false,
       strictUidCheck: survey.strictUidCheck !== false,
       allowedCountries: survey.allowedCountries || [],
@@ -322,8 +312,7 @@ const AdminPage: React.FC = () => {
         {
           ...formData,
           pointsReward: formData.visibility === 'all' ? formData.pointsReward : 0,
-          assignedPanelists:
-            formData.visibility === 'panelist_only' ? formData.assignedPanelists : [],
+          assignedPanelists: [],
           preScreener: selectedPreScreeners,
           questions: formData.isExternal ? undefined : internalQuestions,
         },
@@ -1368,11 +1357,6 @@ const AdminPage: React.FC = () => {
                       onAllowedCountriesChange={(allowedCountries) =>
                         setFormData({ ...formData, allowedCountries })
                       }
-                      assignedPanelists={formData.assignedPanelists}
-                      onAssignedPanelistsChange={(assignedPanelists) =>
-                        setFormData({ ...formData, assignedPanelists })
-                      }
-                      panelistsList={panelistsList}
                     />
                   </div>
                 </PlayfulCard>
@@ -1906,7 +1890,7 @@ const AdminPage: React.FC = () => {
 
           {/* PANELISTS TAB */}
           {activeTab === 'panelists' && (
-            <PanelistsTab onSurveysChanged={loadDashboardData} />
+            <PanelistsTab />
           )}
         </main>
       </div>
