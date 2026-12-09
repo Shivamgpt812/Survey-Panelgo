@@ -22,15 +22,26 @@ export function redirectBlockedEntry(
     window.location.href = res.redirectUrl;
     return;
   }
-  if (res.quotaFull || res.blockedReason === 'quota_full') {
-    navigate('/survey-result/quota-full', { replace: true });
-    return;
-  }
-  if (res.terminated || res.blockedReason === 'duplicate_uid') {
-    navigate('/survey-result/terminated', { replace: true });
-    return;
-  }
-  navigate('/survey-result/security', { replace: true });
+  const statusCode =
+    res.quotaFull || res.blockedReason === 'quota_full'
+      ? '3'
+      : res.terminated || res.blockedReason === 'duplicate_uid'
+      ? '2'
+      : '4';
+  const basePath =
+    statusCode === '3'
+      ? '/survey-result/quota-full'
+      : statusCode === '2'
+      ? '/survey-result/terminated'
+      : '/survey-result/security';
+
+  const qs = new URLSearchParams({ status: statusCode });
+  if (res.pid) qs.set('pid', res.pid);
+  if (res.uid) qs.set('uid', res.uid);
+  if (res.ipAddress) qs.set('ip', res.ipAddress);
+  qs.set('time', new Date().toISOString());
+
+  navigate(`${basePath}?${qs.toString()}`, { replace: true });
 }
 
 const ENTRY_STORAGE_PREFIX = 'surveypanelgo_entry_';

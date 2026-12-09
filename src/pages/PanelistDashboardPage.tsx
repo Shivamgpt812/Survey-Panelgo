@@ -166,7 +166,15 @@ const PanelistDashboardPage: React.FC = () => {
   }, [token, viewPanelistId, addToast]);
 
   useEffect(() => {
-    loadDashboard();
+    void loadDashboard();
+  }, [loadDashboard, activeTab]);
+
+  useEffect(() => {
+    const onFocus = () => {
+      void loadDashboard();
+    };
+    window.addEventListener('focus', onFocus);
+    return () => window.removeEventListener('focus', onFocus);
   }, [loadDashboard]);
 
   const handleLogout = async () => {
