@@ -26,6 +26,7 @@ const questionSchema = new mongoose.Schema(
 const surveySchema = new mongoose.Schema(
   {
     title: { type: String, required: true },
+    pid: { type: String, default: '', trim: true },
     description: { type: String, required: true },
     link: { type: String },
     isExternal: { type: Boolean, required: true },

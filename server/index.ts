@@ -1000,6 +1000,7 @@ app.post('/api/surveys', requireAdminOrSubAdmin, async (req: AuthedRequest, res)
     const quotaVal = Math.max(0, Number(body.quota ?? 0));
     const doc = await Survey.create({
       ...body,
+      pid: String(body.pid || '').trim(),
       ...(savedCategory ? { category: savedCategory } : {}),
       timeEstimate: loiVal,
       loi: loiVal,
@@ -1043,6 +1044,9 @@ app.patch('/api/surveys/:id', requireAdmin, async (req: AuthedRequest, res) => {
     const update = { ...(req.body || {}) } as Record<string, unknown>;
     if ('allowedCountries' in update) {
       update.allowedCountries = normalizeCountryCodes(update.allowedCountries);
+    }
+    if ('pid' in update) {
+      update.pid = String(update.pid || '').trim();
     }
     if ('category' in update) {
       const savedCat = await ensureCategorySaved(update.category, req.user?._id?.toString() || '');
@@ -3205,7 +3209,8 @@ function buildPanelistMetrics(
   allPanelistSurveys: any[],
   responses: any[],
   redirectLogs: any[],
-  titleMap: Map<string, string>
+  titleMap: Map<string, string>,
+  pidMap?: Map<string, string>
 ) {
   const assignedSurveys = allPanelistSurveys
     .filter((s) => s.status === 'active' && isPanelistAssignedToSurvey(s, panelistId))
@@ -3270,7 +3275,7 @@ function buildPanelistMetrics(
       id: `resp_${String(resp._id || resp.id)}`,
       surveyId: sid,
       surveyTitle: (sid && titleMap.get(sid)) || 'Survey',
-      pid: sid ? sid.slice(-6) : '-',
+      pid: (sid && pidMap?.get(sid)) || (sid ? sid.slice(-6) : '-'),
       uid: String(resp.userId || panelistId || '-'),
       status: mapped.code,
       statusText: mapped.label,
@@ -3318,15 +3323,18 @@ app.get('/api/panelists', requireAdmin, async (_req, res) => {
       : [[], []];
 
     const titleMap = new Map<string, string>();
+    const pidMap = new Map<string, string>();
     for (const s of allSurveys) {
-      titleMap.set(s._id.toString(), s.title);
+      const sid = s._id.toString();
+      titleMap.set(sid, s.title);
+      pidMap.set(sid, extractPidFromSurveyDoc(s, sid));
     }
 
     const panelistSurveys = allSurveys.filter((s) => s.visibility === 'panelist_only');
 
     const enriched = panelists.map((p) => {
       const pid = p._id.toString();
-      const metrics = buildPanelistMetrics(pid, panelistSurveys, responses, redirectLogs, titleMap);
+      const metrics = buildPanelistMetrics(pid, panelistSurveys, responses, redirectLogs, titleMap, pidMap);
       return {
         ...p.toJSON(),
         stats: metrics.stats,
@@ -3445,8 +3453,11 @@ app.get('/api/panelist/dashboard', requireAuth, async (req: AuthedRequest, res) 
     ]);
 
     const titleMap = new Map<string, string>();
+    const pidMap = new Map<string, string>();
     for (const s of allSurveys) {
-      titleMap.set(s._id.toString(), s.title);
+      const sid = s._id.toString();
+      titleMap.set(sid, s.title);
+      pidMap.set(sid, extractPidFromSurveyDoc(s, sid));
     }
 
     const panelistSurveys = allSurveys.filter((s) => s.visibility === 'panelist_only');
@@ -3455,7 +3466,8 @@ app.get('/api/panelist/dashboard', requireAuth, async (req: AuthedRequest, res) 
       panelistSurveys,
       responses,
       redirectLogs,
-      titleMap
+      titleMap,
+      pidMap
     );
 
     res.json({

@@ -27,6 +27,7 @@ interface CreateSurveyTabProps {
 
 const initialFormState = {
   title: '',
+  pid: '',
   description: '',
   link: '',
   isExternal: true,
@@ -171,6 +172,7 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
         '/api/surveys',
         {
           ...formData,
+          pid: formData.pid.trim(),
           loi: formData.timeEstimate,
           incidenceRatio: Math.max(0, Math.min(100, Number(formData.incidenceRatio || 0))),
           quota: Math.max(0, Number(formData.quota || 0)),
@@ -235,18 +237,32 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
               </button>
             </div>
 
-            <div>
-              <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
-                Survey Title *
-              </label>
-              <input
-                type="text"
-                value={formData.title}
-                onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                placeholder="e.g., Tech Gadgets Survey"
-                className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy placeholder:text-navy/50 focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
-                required
-              />
+            <div className="grid sm:grid-cols-2 gap-4">
+              <div>
+                <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                  Survey Title *
+                </label>
+                <input
+                  type="text"
+                  value={formData.title}
+                  onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                  placeholder="e.g., Tech Gadgets Survey"
+                  className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy placeholder:text-navy/50 focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
+                  required
+                />
+              </div>
+              <div>
+                <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                  Project ID / PID (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={formData.pid}
+                  onChange={(e) => setFormData({ ...formData, pid: e.target.value })}
+                  placeholder="e.g., PR90323 (auto-detected if empty)"
+                  className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-mono text-base text-navy placeholder:text-navy/50 focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
+                />
+              </div>
             </div>
 
             <div>

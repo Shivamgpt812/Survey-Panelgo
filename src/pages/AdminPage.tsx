@@ -141,6 +141,7 @@ const AdminPage: React.FC = () => {
   // Form state for creating survey
   const [formData, setFormData] = useState({
     title: '',
+    pid: '',
     description: '',
     link: '',
     isExternal: true,
@@ -286,6 +287,7 @@ const AdminPage: React.FC = () => {
     setEditingSurveyId(survey.id);
     setFormData({
       title: survey.title,
+      pid: survey.pid && survey.pid !== survey.id ? survey.pid : '',
       description: survey.description,
       link: survey.link || '',
       isExternal: survey.isExternal,
@@ -318,6 +320,7 @@ const AdminPage: React.FC = () => {
         `/api/surveys/${editingSurveyId}`,
         {
           ...formData,
+          pid: formData.pid.trim(),
           loi: formData.timeEstimate,
           incidenceRatio: Math.max(0, Math.min(100, Number(formData.incidenceRatio || 0))),
           quota: Math.max(0, Number(formData.quota || 0)),
@@ -1154,6 +1157,11 @@ const AdminPage: React.FC = () => {
                     </p>
 
                     <div className="flex flex-wrap items-center gap-3 mb-4">
+                      {survey.pid && survey.pid !== survey.id && (
+                        <span className="font-mono text-xs font-bold text-navy bg-periwinkle px-2 py-0.5 rounded-lg">
+                          PID: {survey.pid}
+                        </span>
+                      )}
                       <div className="flex items-center gap-1" title="Length of Interview (LOI)">
                         <Clock className="w-4 h-4 text-navy-light" />
                         <span className="font-mono text-xs text-navy-light">LOI: {survey.loi ?? survey.timeEstimate}m</span>
@@ -1303,17 +1311,31 @@ const AdminPage: React.FC = () => {
                       </button>
                     </div>
 
-                    <div>
-                      <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
-                        Survey Title *
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.title}
-                        onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                        className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
-                        required
-                      />
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <div>
+                        <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                          Survey Title *
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.title}
+                          onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+                          className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                          Project ID / PID (Optional)
+                        </label>
+                        <input
+                          type="text"
+                          value={formData.pid}
+                          onChange={(e) => setFormData({ ...formData, pid: e.target.value })}
+                          placeholder="e.g., PR90323 (auto-detected if empty)"
+                          className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-mono text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
+                        />
+                      </div>
                     </div>
 
                     <div>
