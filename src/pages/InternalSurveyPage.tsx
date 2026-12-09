@@ -9,7 +9,15 @@ import { BrandLogo } from '@/components/brand/BrandLogo';
 import { useToast } from '@/hooks/useToast';
 import { getStoredToken, useAuth } from '@/hooks/useAuth';
 import { useSurveyTracker } from '@/components/SurveyTracker';
-import { getVendorPid, getVendorSession, getVendorUid, storeVendorSession } from '@/lib/vendorSession';
+import {
+  getPanelistSession,
+  getPanelistUid,
+  getVendorPid,
+  getVendorSession,
+  getVendorUid,
+  storePanelistSession,
+  storeVendorSession,
+} from '@/lib/vendorSession';
 import { checkSurveyIpEntry, redirectBlockedEntry } from '@/lib/surveyIpGuard';
 import { resolveExternalSurveyLink } from '@/lib/urlUtils';
 import confetti from 'canvas-confetti';
@@ -19,6 +27,13 @@ const InternalSurveyPage: React.FC = () => {
   const { surveyId } = useParams<{ surveyId: string }>();
   const [searchParams] = useSearchParams();
   const vendorId = searchParams.get('vendorId') || searchParams.get('vendor') || getVendorSession();
+  const paramPanelistId = searchParams.get('panelist') || searchParams.get('panelistId');
+  const { addToast } = useToast();
+  const { refreshUser, user } = useAuth();
+  const panelistId =
+    paramPanelistId ||
+    (!vendorId ? getPanelistSession() : null) ||
+    (!vendorId && user?.role === 'panelist' ? user.id : null);
   const vendorUid = (
     searchParams.get('uid') ||
     searchParams.get('UID') ||
@@ -28,6 +43,7 @@ const InternalSurveyPage: React.FC = () => {
     searchParams.get('respid') ||
     searchParams.get('user') ||
     getVendorUid() ||
+    getPanelistUid() ||
     ''
   ).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   const vendorPid = (
@@ -40,8 +56,6 @@ const InternalSurveyPage: React.FC = () => {
     getVendorPid() ||
     ''
   ).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-  const { addToast } = useToast();
-  const { refreshUser, user } = useAuth();
 
   console.log('=== INTERNAL SURVEY PAGE DEBUG ===');
   console.log('Survey ID from URL:', surveyId);
@@ -60,6 +74,7 @@ const InternalSurveyPage: React.FC = () => {
       : '/dashboard';
   const hidePointsReward = Boolean(
     vendorId ||
+      panelistId ||
       user?.role === 'panelist' ||
       survey?.visibility === 'vendors_only' ||
       survey?.visibility === 'panelist_only'
@@ -77,24 +92,35 @@ const InternalSurveyPage: React.FC = () => {
   const { startTracking, completeTracking, trackingData } = useSurveyTracker(surveyId || '');
 
   useEffect(() => {
-    if (!vendorId) return;
-    storeVendorSession(vendorId, vendorUid, vendorPid);
-    void apiGet<{ vendors: Vendor[] }>('/api/vendors')
-      .then(({ vendors }) => {
-        const found = vendors.find((v) => v.id === vendorId);
-        if (found) setVendor(found);
-      })
-      .catch(() => {});
+    if (vendorId) {
+      storeVendorSession(vendorId, vendorUid, vendorPid);
+      void apiGet<{ vendors: Vendor[] }>('/api/vendors')
+        .then(({ vendors }) => {
+          const found = vendors.find((v) => v.id === vendorId);
+          if (found) setVendor(found);
+        })
+        .catch(() => {});
 
-    if (vendorUid && surveyId) {
-      void apiPost('/api/survey-session/register', {
-        surveyId,
-        vendorId,
-        uid: vendorUid,
-        pid: vendorPid || undefined,
-      }).catch(() => {});
+      if (vendorUid && surveyId) {
+        void apiPost('/api/survey-session/register', {
+          surveyId,
+          vendorId,
+          uid: vendorUid,
+          pid: vendorPid || undefined,
+        }).catch(() => {});
+      }
+    } else if (panelistId) {
+      storePanelistSession(panelistId, vendorUid);
+      if (vendorUid && surveyId) {
+        void apiPost('/api/survey-session/register', {
+          surveyId,
+          panelistId,
+          uid: vendorUid,
+          pid: vendorPid || undefined,
+        }).catch(() => {});
+      }
     }
-  }, [vendorId, vendorUid, vendorPid, surveyId]);
+  }, [vendorId, panelistId, vendorUid, vendorPid, surveyId]);
 
   useEffect(() => {
     if (!surveyId) {
@@ -103,8 +129,11 @@ const InternalSurveyPage: React.FC = () => {
       return;
     }
     console.log('Loading survey with ID:', surveyId);
-    const vendorQuery = vendorId ? `?vendor=${encodeURIComponent(vendorId)}` : '';
-    void apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}${vendorQuery}`, getStoredToken())
+    const qs = new URLSearchParams();
+    if (vendorId) qs.set('vendor', vendorId);
+    else if (panelistId) qs.set('panelist', panelistId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    void apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}${suffix}`, getStoredToken())
       .then((d) => {
         console.log('Survey loaded successfully:', d.survey);
         console.log('Survey questions count:', d.survey.questions?.length || 0);
@@ -116,7 +145,7 @@ const InternalSurveyPage: React.FC = () => {
         setSurvey(undefined);
       })
       .finally(() => setLoading(false));
-  }, [surveyId]);
+  }, [surveyId, vendorId, panelistId]);
 
   // Verify IP uniqueness before allowing survey participation
   useEffect(() => {
@@ -127,6 +156,7 @@ const InternalSurveyPage: React.FC = () => {
       surveyId: survey.id,
       stage: 'take',
       vendorId,
+      panelistId,
       uid: effectiveUid,
       pid: vendorPid,
       authToken: getStoredToken(),
@@ -329,6 +359,25 @@ const InternalSurveyPage: React.FC = () => {
       return;
     }
 
+    if (panelistId) {
+      try {
+        await apiPost('/api/responses', {
+          surveyId: survey?.id || surveyId,
+          panelistId,
+          userId: vendorUid || user?.id || undefined,
+          status: 'terminate',
+        }, getStoredToken() || undefined);
+      } catch {
+        /* ignore */
+      }
+      if (trackingData) {
+        await completeTracking('terminated').catch(() => {});
+        return;
+      }
+      navigate(dashboardPath);
+      return;
+    }
+
     if (trackingData) {
       try {
         await completeTracking('terminated');
@@ -340,7 +389,7 @@ const InternalSurveyPage: React.FC = () => {
   };
 
   const handleSubmit = async () => {
-    if (!vendorId && !trackingData) {
+    if (!vendorId && !panelistId && !trackingData) {
       addToast('Tracking not initialized. Please try again.', 'error');
       return;
     }
@@ -390,10 +439,36 @@ const InternalSurveyPage: React.FC = () => {
         return;
       }
 
+      if (panelistId && !token) {
+        await apiPost('/api/responses', {
+          surveyId: survey!.id,
+          panelistId,
+          userId: vendorUid || undefined,
+          status: 'complete',
+        });
+        if (vendorUid && surveyId) {
+          await apiPost('/api/survey-session/register', {
+            surveyId,
+            panelistId,
+            uid: vendorUid,
+            pid: vendorPid || undefined,
+          }).catch(() => {});
+        }
+        addToast('🎉 Survey completed successfully!', 'success');
+        if (trackingData) {
+          await completeTracking('completed');
+        } else {
+          setShowCelebration(true);
+        }
+        setIsSubmitting(false);
+        return;
+      }
+
       // Non-vendor internal survey completion
       await apiPost<{ user: User }>('/api/internal-complete', { 
         surveyId: survey!.id,
-        vendorId: undefined
+        vendorId: undefined,
+        panelistId: panelistId || undefined,
       }, token);
       await refreshUser();
       

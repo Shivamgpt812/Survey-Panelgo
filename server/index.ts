@@ -872,17 +872,44 @@ function isPanelistAssignedToSurvey(survey: any, panelistId: string): boolean {
   return assigned.length === 0 || assigned.includes(panelistId);
 }
 
+function enrichSurveyPayload(surveyDoc: any, overrides: Record<string, unknown> = {}) {
+  const json = typeof surveyDoc?.toJSON === 'function' ? surveyDoc.toJSON() : { ...surveyDoc };
+  const sid = String(json.id || json._id || '');
+  return {
+    ...json,
+    pid: extractPidFromSurveyDoc(surveyDoc, sid),
+    loi: typeof json.loi === 'number' && json.loi > 0 ? json.loi : json.timeEstimate,
+    incidenceRatio: typeof json.incidenceRatio === 'number' ? json.incidenceRatio : 100,
+    quota: typeof json.quota === 'number' ? json.quota : 0,
+    ...overrides,
+  };
+}
+
+async function getSurveyCompleteCount(survey: any): Promise<number> {
+  const sid = String(survey?._id || survey?.id || '');
+  if (!sid) return 0;
+  if (survey.isExternal) {
+    const resolvedPid = extractPidFromSurveyDoc(survey, sid);
+    const orFilters: Record<string, unknown>[] = [{ surveyId: sid }];
+    if (resolvedPid && resolvedPid !== sid) {
+      orFilters.push({ pid: resolvedPid });
+    }
+    return SurveyRedirectLogs.countDocuments({ $or: orFilters, status: 1 });
+  }
+  return Response.countDocuments({ surveyId: sid, status: 'complete' });
+}
+
 app.get('/api/surveys', optionalAuth, async (req: AuthedRequest, res) => {
   try {
     const role = req.user?.role;
     if (role === 'admin') {
       const list = await Survey.find().sort({ createdAt: -1 });
-      res.json({ surveys: list.map((s) => s.toJSON()) });
+      res.json({ surveys: list.map((s) => enrichSurveyPayload(s)) });
       return;
     }
     if (role === 'subadmin') {
       const list = await Survey.find({ visibility: { $ne: 'panelist_only' } }).sort({ createdAt: -1 });
-      res.json({ surveys: list.map((s) => s.toJSON()) });
+      res.json({ surveys: list.map((s) => enrichSurveyPayload(s)) });
       return;
     }
     if (role === 'panelist') {
@@ -896,14 +923,14 @@ app.get('/api/surveys', optionalAuth, async (req: AuthedRequest, res) => {
           { assignedPanelists: pid },
         ],
       }).sort({ createdAt: -1 });
-      res.json({ surveys: list.map((s) => ({ ...s.toJSON(), pointsReward: 0 })) });
+      res.json({ surveys: list.map((s) => enrichSurveyPayload(s, { pointsReward: 0 })) });
       return;
     }
     const list = await Survey.find({
       status: 'active',
       visibility: { $nin: ['vendors_only', 'panelist_only'] },
     }).sort({ createdAt: -1 });
-    res.json({ surveys: list.map((s) => s.toJSON()) });
+    res.json({ surveys: list.map((s) => enrichSurveyPayload(s)) });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to load surveys' });
@@ -928,16 +955,24 @@ app.get('/api/surveys/:id', optionalAuth, async (req: AuthedRequest, res) => {
       res.status(404).json({ error: 'Survey not found' });
       return;
     }
+    const panelistParam = String(req.query.panelist || req.query.panelistId || '').trim();
+    let validPanelistFromParam = false;
+    if (panelistParam && mongoose.isValidObjectId(panelistParam)) {
+      const pUser = await User.findOne({ _id: panelistParam, role: 'panelist', isActive: { $ne: false } }).select('_id');
+      validPanelistFromParam = Boolean(pUser && isPanelistAssignedToSurvey(survey, panelistParam));
+    }
+
     if (survey.visibility === 'panelist_only') {
       const canPanelistAccess =
         role === 'admin' ||
-        (role === 'panelist' && isPanelistAssignedToSurvey(survey, req.user!._id.toString()));
+        (role === 'panelist' && isPanelistAssignedToSurvey(survey, req.user!._id.toString())) ||
+        validPanelistFromParam;
       if (!canPanelistAccess) {
         res.status(404).json({ error: 'Survey not found' });
         return;
       }
-      const out = survey.toJSON();
-      res.json({ survey: role === 'panelist' ? { ...out, pointsReward: 0 } : out });
+      const hidePoints = role === 'panelist' || validPanelistFromParam;
+      res.json({ survey: enrichSurveyPayload(survey, hidePoints ? { pointsReward: 0 } : {}) });
       return;
     }
     const vendorParam = String(req.query.vendor || req.query.vendorId || '').trim();
@@ -946,7 +981,7 @@ app.get('/api/surveys/:id', optionalAuth, async (req: AuthedRequest, res) => {
       res.status(404).json({ error: 'Survey not found' });
       return;
     }
-    res.json({ survey: survey.toJSON() });
+    res.json({ survey: enrichSurveyPayload(survey, validPanelistFromParam ? { pointsReward: 0 } : {}) });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to load survey' });
@@ -960,9 +995,16 @@ app.post('/api/surveys', requireAdminOrSubAdmin, async (req: AuthedRequest, res)
     const creatorName = (req.user?.name || req.user?.email || '').trim();
     const visibility = String(body.visibility || 'all');
     const savedCategory = await ensureCategorySaved(body.category, creatorId);
+    const loiVal = Number(body.loi ?? body.timeEstimate ?? 5) || 5;
+    const irVal = Math.max(0, Math.min(100, Number(body.incidenceRatio ?? 100)));
+    const quotaVal = Math.max(0, Number(body.quota ?? 0));
     const doc = await Survey.create({
       ...body,
       ...(savedCategory ? { category: savedCategory } : {}),
+      timeEstimate: loiVal,
+      loi: loiVal,
+      incidenceRatio: Number.isFinite(irVal) ? irVal : 100,
+      quota: Number.isFinite(quotaVal) ? quotaVal : 0,
       pointsReward:
         visibility === 'vendors_only' || visibility === 'panelist_only'
           ? 0
@@ -984,7 +1026,7 @@ app.post('/api/surveys', requireAdminOrSubAdmin, async (req: AuthedRequest, res)
       message: `New survey created: ${doc.title}${creatorName ? ` (by ${creatorName})` : ''}`,
       type: 'info',
     });
-    res.status(201).json({ survey: doc.toJSON() });
+    res.status(201).json({ survey: enrichSurveyPayload(doc) });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to create survey' });
@@ -1006,6 +1048,25 @@ app.patch('/api/surveys/:id', requireAdmin, async (req: AuthedRequest, res) => {
       const savedCat = await ensureCategorySaved(update.category, req.user?._id?.toString() || '');
       if (savedCat) update.category = savedCat;
     }
+    if ('loi' in update || 'timeEstimate' in update) {
+      const loiVal = Number(update.loi ?? update.timeEstimate);
+      if (Number.isFinite(loiVal) && loiVal > 0) {
+        update.loi = loiVal;
+        update.timeEstimate = loiVal;
+      }
+    }
+    if ('incidenceRatio' in update) {
+      const irVal = Number(update.incidenceRatio);
+      if (Number.isFinite(irVal)) {
+        update.incidenceRatio = Math.max(0, Math.min(100, irVal));
+      }
+    }
+    if ('quota' in update) {
+      const quotaVal = Number(update.quota);
+      if (Number.isFinite(quotaVal)) {
+        update.quota = Math.max(0, quotaVal);
+      }
+    }
     if ('assignedPanelists' in update) {
       update.assignedPanelists = normalizeStringIds(update.assignedPanelists);
     }
@@ -1021,7 +1082,7 @@ app.patch('/api/surveys/:id', requireAdmin, async (req: AuthedRequest, res) => {
       message: `Survey updated: ${survey.title}`,
       type: 'info',
     });
-    res.json({ survey: survey.toJSON() });
+    res.json({ survey: enrichSurveyPayload(survey) });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'Failed to update survey' });
@@ -1058,12 +1119,13 @@ async function sendBlockedEntryResponse(
     survey: any;
     clientIp: string;
     cleanVendorId: string;
+    cleanPanelistId?: string;
     effectiveUid: string;
     rawPid: string;
     activityMessage: string;
-    blockedReason: 'country' | 'duplicate_ip' | 'duplicate_uid';
-    statusCode: 2 | 4;
-    statusText: 'Terminated' | 'Security Terminated';
+    blockedReason: 'country' | 'duplicate_ip' | 'duplicate_uid' | 'quota_full';
+    statusCode: 2 | 3 | 4;
+    statusText: 'Terminated' | 'Quota Full' | 'Security Terminated';
     countryCode?: string;
     allowedCountries?: string[];
   }
@@ -1072,6 +1134,7 @@ async function sendBlockedEntryResponse(
     survey,
     clientIp,
     cleanVendorId,
+    cleanPanelistId = '',
     effectiveUid,
     rawPid,
     activityMessage,
@@ -1102,6 +1165,12 @@ async function sendBlockedEntryResponse(
     const rawVendorUrl =
       statusCode === 2
         ? vendor.terminate_url || vendor.redirectLinks?.terminate || ''
+        : statusCode === 3
+        ? vendor.quota_full_url ||
+          vendor.redirectLinks?.quotaFull ||
+          vendor.terminate_url ||
+          vendor.redirectLinks?.terminate ||
+          ''
         : vendor.security_terminated_url ||
           vendor.redirectLinks?.securityTerminated ||
           vendor.terminate_url ||
@@ -1120,6 +1189,7 @@ async function sendBlockedEntryResponse(
     ipAddress: clientIp,
     userAgent: req.get('User-Agent') || 'Unknown',
     vendorId: vendor ? String(vendor._id || vendor.id || '') : cleanVendorId,
+    panelistId: cleanPanelistId || '',
     surveyId: sid,
   }).catch((err) => console.error('Error creating blocked-entry redirect log:', err));
 
@@ -1131,6 +1201,7 @@ async function sendBlockedEntryResponse(
   res.json({
     allowed: false,
     terminated: statusCode === 2,
+    quotaFull: statusCode === 3,
     securityTerminated: statusCode === 4,
     blockedReason,
     countryCode: countryCode || undefined,
@@ -1143,7 +1214,7 @@ async function sendBlockedEntryResponse(
   });
 }
 
-// Track & enforce country, unique UID (Terminated), and unique IP (Security Terminated) per survey
+// Track & enforce country, quota, unique UID (Terminated), and unique IP (Security Terminated) per survey
 app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
@@ -1164,8 +1235,9 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
       return;
     }
 
-    const { vendorId, uid, pid, entryToken } = (req.body || {}) as {
+    const { vendorId, panelistId, uid, pid, entryToken } = (req.body || {}) as {
       vendorId?: string;
+      panelistId?: string;
       uid?: string;
       pid?: string;
       entryToken?: string;
@@ -1175,6 +1247,10 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
     const clientIp = getClientIp(req);
     const countryCode = resolveCountryCode(req, clientIp);
     const cleanVendorId = String(vendorId || '').trim();
+    let cleanPanelistId = String(panelistId || (req.user?.role === 'panelist' ? req.user._id.toString() : '') || '').trim();
+    if (cleanPanelistId && !mongoose.isValidObjectId(cleanPanelistId)) {
+      cleanPanelistId = '';
+    }
     const cleanUid = String(uid || req.user?._id?.toString() || '')
       .replace(/[\u200B-\u200D\uFEFF]/g, '')
       .trim();
@@ -1187,6 +1263,7 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
         survey,
         clientIp,
         cleanVendorId,
+        cleanPanelistId,
         effectiveUid: cleanUid,
         rawPid,
         blockedReason: 'country',
@@ -1197,6 +1274,28 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
         activityMessage: `Geo-blocked (${countryCode || 'UNKNOWN'}) on "${survey.title}" from ${clientIp} (allowed: ${allowedCountries.join(', ')})`,
       });
       return;
+    }
+
+    // 1b. Enforce survey quota if configured (> 0)
+    const surveyQuota = Number(survey.quota || 0);
+    if (surveyQuota > 0) {
+      const completeCount = await getSurveyCompleteCount(survey);
+      if (completeCount >= surveyQuota) {
+        await sendBlockedEntryResponse(req, res, {
+          survey,
+          clientIp,
+          cleanVendorId,
+          cleanPanelistId,
+          effectiveUid: cleanUid,
+          rawPid,
+          blockedReason: 'quota_full',
+          statusCode: 3,
+          statusText: 'Quota Full',
+          countryCode: countryCode || undefined,
+          activityMessage: `Quota full (${completeCount}/${surveyQuota}) reached on "${survey.title}"`,
+        });
+        return;
+      }
     }
 
     const checkUid = survey.strictUidCheck !== false && Boolean(cleanUid);
@@ -1240,6 +1339,7 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
         survey,
         clientIp,
         cleanVendorId,
+        cleanPanelistId,
         effectiveUid: cleanUid,
         rawPid,
         blockedReason: 'duplicate_uid',
@@ -1257,6 +1357,7 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
         survey,
         clientIp,
         cleanVendorId,
+        cleanPanelistId,
         effectiveUid: cleanUid || existingIp.uid || '',
         rawPid,
         blockedReason: 'duplicate_ip',
@@ -1288,6 +1389,7 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
             survey,
             clientIp,
             cleanVendorId,
+            cleanPanelistId,
             effectiveUid: cleanUid,
             rawPid,
             blockedReason: 'duplicate_uid',
@@ -1318,6 +1420,7 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
             survey,
             clientIp,
             cleanVendorId,
+            cleanPanelistId,
             effectiveUid: cleanUid,
             rawPid,
             blockedReason: 'duplicate_ip',
@@ -1604,15 +1707,19 @@ app.get('/api/responses', requireAdmin, async (_req, res) => {
 
 app.post('/api/responses', optionalAuth, async (req: AuthedRequest, res) => {
   try {
-    const { surveyId, status, vendorId, preScreenerAnswers, failureReason, userId: bodyUserId } = req.body as {
+    const { surveyId, status, vendorId, panelistId, preScreenerAnswers, failureReason, userId: bodyUserId } = req.body as {
       surveyId?: string;
       status?: 'complete' | 'terminate' | 'quota_full';
       vendorId?: string;
+      panelistId?: string;
       preScreenerAnswers?: { questionId: string; value: string | number | boolean }[];
       failureReason?: string;
       userId?: string;
     };
     const userId = req.user?._id?.toString() || req.user?.id || (bodyUserId && bodyUserId !== 'undefined' ? bodyUserId : undefined);
+    const resolvedPanelistId = String(
+      panelistId || (req.user?.role === 'panelist' ? req.user._id.toString() : '') || ''
+    ).trim();
 
     if (!surveyId || !status) {
       return res.status(400).json({ error: 'Missing required fields' });
@@ -1685,6 +1792,7 @@ app.post('/api/responses', optionalAuth, async (req: AuthedRequest, res) => {
     const r = await Response.create({
       surveyId: survey._id.toString(),
       vendorId: vendorId || undefined,
+      panelistId: resolvedPanelistId || undefined,
       userId: userId,
       status,
       preScreenerAnswers: preScreenerAnswers || [],
@@ -1692,7 +1800,7 @@ app.post('/api/responses', optionalAuth, async (req: AuthedRequest, res) => {
       userInfo: preScreenerAnswers ? extractUserInfo(preScreenerAnswers) : undefined,
     });
 
-    console.log('Response created with vendorId:', vendorId, 'for survey:', survey._id.toString());
+    console.log('Response created with vendorId:', vendorId, 'panelistId:', resolvedPanelistId || 'none', 'for survey:', survey._id.toString());
 
     // Update vendor completion tracking if this is a vendor completion
     if (status === 'complete' && vendorId) {
@@ -1714,7 +1822,7 @@ app.post('/api/responses', optionalAuth, async (req: AuthedRequest, res) => {
         const userToAward = await User.findById(userId);
         if (userToAward) {
           const rewardPts =
-            userToAward.role === 'panelist'
+            userToAward.role === 'panelist' || Boolean(resolvedPanelistId)
               ? 0
               : typeof survey.pointsReward === 'number'
                 ? survey.pointsReward
@@ -1766,7 +1874,14 @@ app.post('/api/internal-complete', requireAuth, async (req: AuthedRequest, res) 
       res.status(401).json({ error: 'Unauthorized' });
       return;
     }
-    const { surveyId, vendorId } = req.body as { surveyId?: string; vendorId?: string };
+    const { surveyId, vendorId, panelistId } = req.body as {
+      surveyId?: string;
+      vendorId?: string;
+      panelistId?: string;
+    };
+    const resolvedPanelistId = String(
+      panelistId || (user.role === 'panelist' ? user._id.toString() : '') || ''
+    ).trim();
     if (!surveyId || !mongoose.isValidObjectId(surveyId)) {
       res.status(400).json({ error: 'Invalid survey' });
       return;
@@ -1823,10 +1938,11 @@ app.post('/api/internal-complete', requireAuth, async (req: AuthedRequest, res) 
       surveyId: survey._id.toString(),
       userId: user._id.toString(),
       vendorId: vendorId || undefined,
+      panelistId: resolvedPanelistId || undefined,
       status: 'complete',
     });
 
-    console.log('Internal completion response created with vendorId:', vendorId, 'for survey:', survey._id.toString());
+    console.log('Internal completion response created with vendorId:', vendorId, 'panelistId:', resolvedPanelistId || 'none', 'for survey:', survey._id.toString());
 
     // Update vendor completion tracking if this is a vendor completion
     if (vendorId) {
@@ -1840,7 +1956,7 @@ app.post('/api/internal-complete', requireAuth, async (req: AuthedRequest, res) 
         console.error('Failed to update vendor completion tracking:', vendorError);
       }
     }
-    if (user.role !== 'panelist') {
+    if (user.role !== 'panelist' && !resolvedPanelistId) {
       user.points += survey.pointsReward;
     }
     user.surveysCompleted += 1;
@@ -1969,17 +2085,54 @@ app.get('/api/survey-tracking', requireAdmin, async (_req: any, res) => {
   }
 });
 
-// ---------- Survey Session Register (Vendor Flow) ----------
+// ---------- Survey Session Register (Vendor / Panelist Flow) ----------
 app.post('/api/survey-session/register', async (req, res) => {
   try {
-    const { surveyId, vendorId, uid, pid } = req.body;
-    if (!uid || !vendorId) {
-      return res.status(400).json({ error: 'uid and vendorId are required' });
+    const { surveyId, vendorId, panelistId, uid, pid } = req.body;
+    const cleanUid = String(uid || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
+    const cleanVendorId = String(vendorId || '').trim();
+    const cleanPanelistId = String(panelistId || '').trim();
+    const cleanPid = pid ? String(pid).replace(/[\u200B-\u200D\uFEFF]/g, '').trim() : '';
+
+    if (!cleanUid || (!cleanVendorId && !cleanPanelistId)) {
+      return res.status(400).json({ error: 'uid and vendorId (or panelistId) are required' });
     }
 
-    const cleanUid = String(uid).replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
-    const cleanVendorId = String(vendorId).trim();
-    const cleanPid = pid ? String(pid).replace(/[\u200B-\u200D\uFEFF]/g, '').trim() : '';
+    if (!cleanVendorId && cleanPanelistId) {
+      if (!mongoose.Types.ObjectId.isValid(cleanPanelistId)) {
+        return res.status(404).json({ error: 'Panelist not found' });
+      }
+      const panelistUser = await User.findOne({
+        _id: cleanPanelistId,
+        role: 'panelist',
+        isActive: { $ne: false },
+      }).select('_id name');
+      if (!panelistUser) {
+        return res.status(404).json({ error: 'Panelist not found' });
+      }
+
+      const updatePayload: Record<string, unknown> = {
+        identifier: cleanUid,
+        vendor_id: null,
+        panelist_id: panelistUser._id.toString(),
+        actual_user_id: cleanUid,
+        survey_id: surveyId ? String(surveyId).trim() : null,
+        base_url: 'panelist_flow',
+        identifier_param_name: 'uid',
+        created_at: new Date(),
+      };
+      if (cleanPid && !isPlaceholderToken(cleanPid)) {
+        updatePayload.vendor_pid = cleanPid;
+      }
+
+      const session = await SurveySession.findOneAndUpdate(
+        { identifier: cleanUid },
+        updatePayload,
+        { upsert: true, new: true, setDefaultsOnInsert: true }
+      );
+      console.log(`✅ Registered panelist survey session: UID=${cleanUid}, Panelist=${panelistUser.name || cleanPanelistId}, PID=${updatePayload.vendor_pid || 'auto'}`);
+      return res.json({ success: true, session });
+    }
 
     // Verify vendor
     let vendor: any = null;
@@ -2104,6 +2257,29 @@ function normalizeStatusCode(rawStatus: string): number {
   if (['quota', 'quotafull', 'quota_full', 'quota-full', 'overquota', '3'].includes(s)) return 3;
   if (['security', 'security_terminated', 'security-block', 'fraud', '4'].includes(s)) return 4;
   return 1;
+}
+
+async function resolveRedirectPid(surveySession: any, incomingPid: string): Promise<string> {
+  if (surveySession?.vendor_pid && !isPlaceholderToken(String(surveySession.vendor_pid))) {
+    return String(surveySession.vendor_pid).trim();
+  }
+  if (incomingPid && !isPlaceholderToken(String(incomingPid))) {
+    return String(incomingPid).trim();
+  }
+  if (surveySession?.survey_id) {
+    const sidStr = String(surveySession.survey_id).trim();
+    if (mongoose.Types.ObjectId.isValid(sidStr)) {
+      try {
+        const linkedSurvey: any = await Survey.findById(sidStr).lean();
+        return extractPidFromSurveyDoc(linkedSurvey, sidStr);
+      } catch {
+        return sidStr;
+      }
+    } else if (!isPlaceholderToken(sidStr)) {
+      return sidStr;
+    }
+  }
+  return '';
 }
 
 app.get('/api/redirect', async (req, res) => {
@@ -2269,28 +2445,7 @@ app.get('/api/redirect', async (req, res) => {
       }
 
       if (vendorUrl) {
-        // Resolve PID in priority order:
-        // 1. vendor_pid saved from entry vendor link
-        // 2. incoming pid from external survey redirect (if real, non-AUTO, non-placeholder)
-        // 3. survey document (pid, projectid/gid from external link, or survey_id)
-        let resolvedPid = '';
-        if (surveySession.vendor_pid && !isPlaceholderToken(String(surveySession.vendor_pid))) {
-          resolvedPid = String(surveySession.vendor_pid).trim();
-        } else if (pid && !isPlaceholderToken(String(pid))) {
-          resolvedPid = String(pid).trim();
-        } else if (surveySession.survey_id) {
-          const sidStr = String(surveySession.survey_id).trim();
-          if (mongoose.Types.ObjectId.isValid(sidStr)) {
-            try {
-              const linkedSurvey: any = await Survey.findById(sidStr).lean();
-              resolvedPid = extractPidFromSurveyDoc(linkedSurvey, sidStr);
-            } catch {
-              resolvedPid = sidStr;
-            }
-          } else if (!isPlaceholderToken(sidStr)) {
-            resolvedPid = sidStr;
-          }
-        }
+        const resolvedPid = await resolveRedirectPid(surveySession, pid);
 
         const uidVal = String(surveySession.actual_user_id || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
         const finalVendorUrl = buildVendorRedirectUrl(vendorUrl, uidVal, resolvedPid);
@@ -2355,7 +2510,8 @@ app.get('/api/redirect', async (req, res) => {
       return res.redirect(`${BASE_URL}/error`);
     }
 
-    const finalPid = pid ? String(pid) : "AUTO_" + Date.now();
+    const resolvedSessionPid = await resolveRedirectPid(surveySession, pid);
+    const finalPid = resolvedSessionPid || (pid ? String(pid) : "AUTO_" + Date.now());
     const statusCode = normalizeStatusCode(status);
     const statusMap: Record<string, string> = {
       "1": "Completed",
@@ -2374,7 +2530,9 @@ app.get('/api/redirect', async (req, res) => {
       status: statusCode,
       statusText: statusText,
       ipAddress: ip,
-      userAgent: req.get('User-Agent') || "Unknown"
+      userAgent: req.get('User-Agent') || "Unknown",
+      panelistId: surveySession?.panelist_id ? String(surveySession.panelist_id) : '',
+      surveyId: surveySession?.survey_id ? String(surveySession.survey_id) : '',
     }).catch(err => console.error("Error creating redirect log:", err));
 
     // Check for external survey mapping to enable auto-forwarding to vendors
@@ -3051,7 +3209,7 @@ function buildPanelistMetrics(
 ) {
   const assignedSurveys = allPanelistSurveys
     .filter((s) => s.status === 'active' && isPanelistAssignedToSurvey(s, panelistId))
-    .map((s) => ({ ...(typeof s.toJSON === 'function' ? s.toJSON() : s), pointsReward: 0 }));
+    .map((s) => enrichSurveyPayload(s, { pointsReward: 0 }));
 
   const responseStatusMap: Record<string, { code: number; label: string }> = {
     complete: { code: 1, label: 'Completed' },
@@ -3059,14 +3217,19 @@ function buildPanelistMetrics(
     quota_full: { code: 3, label: 'Quota Full' },
   };
 
-  const userResponses = responses.filter((r) => String(r.userId || '') === panelistId);
-  const userLogs = redirectLogs.filter((l) => String(l.uid || '') === panelistId);
+  const userResponses = responses.filter(
+    (r) => String(r.panelistId || '') === panelistId || String(r.userId || '') === panelistId
+  );
+  const userLogs = redirectLogs.filter(
+    (l) => String(l.panelistId || '') === panelistId || String(l.uid || '') === panelistId
+  );
 
   const merged: Array<{
     id: string;
     surveyId: string;
     surveyTitle: string;
     pid: string;
+    uid: string;
     status: number;
     statusText: string;
     ipAddress: string;
@@ -3082,6 +3245,7 @@ function buildPanelistMetrics(
       surveyId: sid,
       surveyTitle: (sid && titleMap.get(sid)) || (log.pid ? `Survey (${log.pid})` : 'Survey'),
       pid: String(log.pid || '-'),
+      uid: String(log.uid || panelistId || '-'),
       status: st,
       statusText: String(log.statusText || 'Unknown'),
       ipAddress: String(log.ipAddress || '-'),
@@ -3107,6 +3271,7 @@ function buildPanelistMetrics(
       surveyId: sid,
       surveyTitle: (sid && titleMap.get(sid)) || 'Survey',
       pid: sid ? sid.slice(-6) : '-',
+      uid: String(resp.userId || panelistId || '-'),
       status: mapped.code,
       statusText: mapped.label,
       ipAddress: '-',
@@ -3139,8 +3304,16 @@ app.get('/api/panelists', requireAdmin, async (_req, res) => {
     const panelistIds = panelists.map((u) => u._id.toString());
     const [responses, redirectLogs] = panelistIds.length
       ? await Promise.all([
-          Response.find({ userId: { $in: panelistIds } }).sort({ createdAt: -1 }).lean(),
-          SurveyRedirectLogs.find({ uid: { $in: panelistIds } }).sort({ createdAt: -1 }).lean(),
+          Response.find({
+            $or: [{ panelistId: { $in: panelistIds } }, { userId: { $in: panelistIds } }],
+          })
+            .sort({ createdAt: -1 })
+            .lean(),
+          SurveyRedirectLogs.find({
+            $or: [{ panelistId: { $in: panelistIds } }, { uid: { $in: panelistIds } }],
+          })
+            .sort({ createdAt: -1 })
+            .lean(),
         ])
       : [[], []];
 
@@ -3258,8 +3431,17 @@ app.get('/api/panelist/dashboard', requireAuth, async (req: AuthedRequest, res) 
 
     const [allSurveys, responses, redirectLogs] = await Promise.all([
       Survey.find().sort({ createdAt: -1 }),
-      Response.find({ userId: targetPanelistId }).sort({ createdAt: -1 }).lean(),
-      SurveyRedirectLogs.find({ uid: targetPanelistId }).sort({ createdAt: -1 }).limit(500).lean(),
+      Response.find({
+        $or: [{ panelistId: targetPanelistId }, { userId: targetPanelistId }],
+      })
+        .sort({ createdAt: -1 })
+        .lean(),
+      SurveyRedirectLogs.find({
+        $or: [{ panelistId: targetPanelistId }, { uid: targetPanelistId }],
+      })
+        .sort({ createdAt: -1 })
+        .limit(500)
+        .lean(),
     ]);
 
     const titleMap = new Map<string, string>();

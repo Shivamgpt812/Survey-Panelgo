@@ -27,7 +27,7 @@ export async function apiGet<T>(path: string, token?: string | null): Promise<T>
   console.log("API CALL (GET):", path);
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${BASE}${path}`, { headers });
+  const res = await fetch(`${BASE}${path}`, { headers, cache: 'no-store' });
   
   if (!res.ok) {
     throw new Error(await parseError(res));

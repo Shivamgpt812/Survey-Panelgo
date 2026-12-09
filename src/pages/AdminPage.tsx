@@ -136,7 +136,7 @@ const AdminPage: React.FC = () => {
     if (token && user?.role === 'admin') {
       void loadDashboardData();
     }
-  }, [token, user?.role, loadDashboardData]);
+  }, [token, user?.role, activeTab, loadDashboardData]);
 
   // Form state for creating survey
   const [formData, setFormData] = useState({
@@ -146,6 +146,9 @@ const AdminPage: React.FC = () => {
     isExternal: true,
     pointsReward: 50,
     timeEstimate: 5,
+    loi: 5,
+    incidenceRatio: 100,
+    quota: 0,
     status: 'active' as 'active' | 'inactive',
     visibility: 'all' as SurveyVisibilityOption,
     strictIpCheck: true,
@@ -287,7 +290,10 @@ const AdminPage: React.FC = () => {
       link: survey.link || '',
       isExternal: survey.isExternal,
       pointsReward: survey.pointsReward,
-      timeEstimate: survey.timeEstimate,
+      timeEstimate: survey.loi ?? survey.timeEstimate,
+      loi: survey.loi ?? survey.timeEstimate,
+      incidenceRatio: survey.incidenceRatio ?? 100,
+      quota: survey.quota ?? 0,
       status: survey.status,
       visibility: (survey.visibility || 'all') as SurveyVisibilityOption,
       strictIpCheck: survey.strictIpCheck !== false,
@@ -312,6 +318,9 @@ const AdminPage: React.FC = () => {
         `/api/surveys/${editingSurveyId}`,
         {
           ...formData,
+          loi: formData.timeEstimate,
+          incidenceRatio: Math.max(0, Math.min(100, Number(formData.incidenceRatio || 0))),
+          quota: Math.max(0, Number(formData.quota || 0)),
           pointsReward: formData.visibility === 'all' ? formData.pointsReward : 0,
           assignedPanelists: [],
           preScreener: selectedPreScreeners,
@@ -1144,11 +1153,15 @@ const AdminPage: React.FC = () => {
                       {survey.description}
                     </p>
 
-                    <div className="flex items-center gap-3 mb-4">
-                      <div className="flex items-center gap-1">
+                    <div className="flex flex-wrap items-center gap-3 mb-4">
+                      <div className="flex items-center gap-1" title="Length of Interview (LOI)">
                         <Clock className="w-4 h-4 text-navy-light" />
-                        <span className="font-mono text-xs text-navy-light">{survey.timeEstimate}m</span>
+                        <span className="font-mono text-xs text-navy-light">LOI: {survey.loi ?? survey.timeEstimate}m</span>
                       </div>
+                      <span className="font-mono text-xs text-navy-light">IR: {survey.incidenceRatio ?? 100}%</span>
+                      <span className="font-mono text-xs text-navy-light">
+                        Quota: {survey.quota && survey.quota > 0 ? survey.quota : '∞'}
+                      </span>
                       {survey.visibility === 'all' && (
                         <div className="flex items-center gap-1">
                           <Coins className="w-4 h-4 text-violet" />
@@ -1316,7 +1329,7 @@ const AdminPage: React.FC = () => {
                       />
                     </div>
 
-                    <div className={`grid ${formData.visibility !== 'all' ? 'sm:grid-cols-1' : 'sm:grid-cols-2'} gap-4`}>
+                    <div className={`grid ${formData.visibility === 'all' ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
                       {formData.visibility === 'all' && (
                         <div>
                           <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
@@ -1333,14 +1346,44 @@ const AdminPage: React.FC = () => {
                       )}
                       <div>
                         <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
-                          Time Estimate (min) *
+                          Length of Interview (LOI - min) *
                         </label>
                         <input
                           type="number"
                           value={formData.timeEstimate}
-                          onChange={(e) => setFormData({ ...formData, timeEstimate: Number(e.target.value) })}
+                          onChange={(e) => {
+                            const val = Number(e.target.value);
+                            setFormData({ ...formData, timeEstimate: val, loi: val });
+                          }}
+                          min={1}
                           className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
                           required
+                        />
+                      </div>
+                      <div>
+                        <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                          Incidence Ratio (IR %) *
+                        </label>
+                        <input
+                          type="number"
+                          value={formData.incidenceRatio}
+                          onChange={(e) => setFormData({ ...formData, incidenceRatio: Number(e.target.value) })}
+                          min={0}
+                          max={100}
+                          className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                          Survey Quota (0 = Unlimited)
+                        </label>
+                        <input
+                          type="number"
+                          value={formData.quota}
+                          onChange={(e) => setFormData({ ...formData, quota: Number(e.target.value) })}
+                          min={0}
+                          className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
                         />
                       </div>
                     </div>

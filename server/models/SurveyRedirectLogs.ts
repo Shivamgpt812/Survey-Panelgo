@@ -8,6 +8,7 @@ export interface ISurveyRedirectLogs extends Document {
   ipAddress: string;
   userAgent: string;
   vendorId?: string;
+  panelistId?: string;
   surveyId?: string;
   createdAt: Date;
 }
@@ -45,6 +46,11 @@ const SurveyRedirectLogsSchema: Schema = new Schema({
     trim: true
   },
   vendorId: {
+    type: String,
+    default: '',
+    trim: true
+  },
+  panelistId: {
     type: String,
     default: '',
     trim: true

@@ -32,6 +32,9 @@ const initialFormState = {
   isExternal: true,
   pointsReward: 50,
   timeEstimate: 5,
+  loi: 5,
+  incidenceRatio: 100,
+  quota: 0,
   status: 'active' as 'active' | 'inactive',
   visibility: 'all' as SurveyVisibilityOption,
   strictIpCheck: true,
@@ -168,6 +171,9 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
         '/api/surveys',
         {
           ...formData,
+          loi: formData.timeEstimate,
+          incidenceRatio: Math.max(0, Math.min(100, Number(formData.incidenceRatio || 0))),
+          quota: Math.max(0, Number(formData.quota || 0)),
           pointsReward: formData.visibility === 'all' ? formData.pointsReward : 0,
           assignedPanelists: [],
           isNew: true,
@@ -273,7 +279,7 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
               </div>
             )}
 
-            <div className={`grid ${formData.visibility !== 'all' ? 'sm:grid-cols-1' : 'sm:grid-cols-2'} gap-4`}>
+            <div className={`grid ${formData.visibility === 'all' ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
               {formData.visibility === 'all' && (
                 <div>
                   <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
@@ -292,15 +298,48 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
 
               <div>
                 <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
-                  Time Estimate (minutes) *
+                  Length of Interview (LOI - min) *
                 </label>
                 <input
                   type="number"
                   value={formData.timeEstimate}
-                  onChange={(e) => setFormData({ ...formData, timeEstimate: Number(e.target.value) })}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    setFormData({ ...formData, timeEstimate: val, loi: val });
+                  }}
                   min={1}
                   className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
                   required
+                />
+              </div>
+
+              <div>
+                <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                  Incidence Ratio (IR %) *
+                </label>
+                <input
+                  type="number"
+                  value={formData.incidenceRatio}
+                  onChange={(e) => setFormData({ ...formData, incidenceRatio: Number(e.target.value) })}
+                  min={0}
+                  max={100}
+                  placeholder="e.g., 50"
+                  className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                  Survey Quota (0 = Unlimited)
+                </label>
+                <input
+                  type="number"
+                  value={formData.quota}
+                  onChange={(e) => setFormData({ ...formData, quota: Number(e.target.value) })}
+                  min={0}
+                  placeholder="0 for unlimited"
+                  className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
                 />
               </div>
             </div>

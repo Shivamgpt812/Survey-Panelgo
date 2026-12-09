@@ -12,6 +12,7 @@ const responseSchema = new mongoose.Schema(
   {
     surveyId: { type: String, required: true },
     vendorId: { type: String },
+    panelistId: { type: String },
     userId: { type: String },
     status: { type: String, enum: ['complete', 'terminate', 'quota_full'], required: true },
     preScreenerAnswers: { type: [preScreenerAnswerSchema], default: [] },

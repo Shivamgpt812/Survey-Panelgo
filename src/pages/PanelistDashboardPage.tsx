@@ -11,8 +11,14 @@ import {
   LogOut,
   ArrowLeft,
   Clock,
-  Play,
-  ExternalLink,
+  Eye,
+  Copy,
+  X,
+  Globe,
+  Percent,
+  Hash,
+  Users,
+  ShieldCheck,
   Search,
   BarChart3,
   LayoutDashboard,
@@ -32,6 +38,7 @@ import { PlayfulButton, PlayfulCard, PlayfulBadge } from '@/components/ui/playfu
 import { DotGrid } from '@/components/decorations';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 import { apiGet } from '@/lib/api';
+import { generatePanelistLink } from '@/lib/vendorSession';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
 import type { PanelistStats, Survey } from '@/types';
@@ -41,6 +48,7 @@ interface PanelistRecord {
   surveyId: string;
   surveyTitle: string;
   pid: string;
+  uid?: string;
   status: number;
   statusText: string;
   ipAddress: string;
@@ -66,14 +74,70 @@ const PanelistDashboardPage: React.FC = () => {
   const viewPanelistId = searchParams.get('panelistId');
   const isAdminInspecting = user?.role === 'admin' && Boolean(viewPanelistId);
   const panelistUid = viewPanelistId || (user?.role === 'panelist' ? user.id : '');
-  const getSurveyStartUrl = (survey: Survey) =>
-    `/survey/${survey.id}/precheck${survey.isExternal && panelistUid ? `?uid=${encodeURIComponent(panelistUid)}` : ''}`;
 
   const [activeTab, setActiveTab] = useState<'overview' | 'surveys' | 'results'>('overview');
   const [surveys, setSurveys] = useState<Survey[]>([]);
   const [stats, setStats] = useState<PanelistStats>(emptyStats);
   const [records, setRecords] = useState<PanelistRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedSurvey, setSelectedSurvey] = useState<Survey | null>(null);
+
+  const getSurveyPid = (survey: Survey) => survey.pid || survey.id;
+  const getSurveyCountry = (survey: Survey) => {
+    if (survey.allowedCountries && survey.allowedCountries.length > 0) {
+      return survey.allowedCountries.join(', ');
+    }
+    if (survey.targetCountry && survey.targetCountry.trim()) {
+      return survey.targetCountry.trim();
+    }
+    return 'All Countries';
+  };
+  const getSurveyLoi = (survey: Survey) => survey.loi ?? survey.timeEstimate;
+  const getSurveyIr = (survey: Survey) => survey.incidenceRatio ?? 100;
+  const getSurveyQuotaText = (survey: Survey) =>
+    survey.quota && survey.quota > 0 ? String(survey.quota) : 'Unlimited';
+  const getFixedPanelistLink = (survey: Survey) =>
+    panelistUid ? generatePanelistLink(survey.id, panelistUid, getSurveyPid(survey)) : '';
+
+  const copyToClipboard = async (text: string, message: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      addToast(message, 'success');
+    } catch {
+      addToast('Failed to copy to clipboard', 'error');
+    }
+  };
+
+  const handleCopySurveyDetails = (survey: Survey) => {
+    const fixedLink = getFixedPanelistLink(survey);
+    const lines = [
+      `Survey Title: ${survey.title}`,
+      `PID: ${getSurveyPid(survey)}`,
+      `Status: ${survey.status.toUpperCase()} (${survey.isExternal ? 'External' : 'Internal'})`,
+      `Country: ${getSurveyCountry(survey)}`,
+      `Length of Interview (LOI): ${getSurveyLoi(survey)} minutes`,
+      `Incidence Ratio (IR): ${getSurveyIr(survey)}%`,
+      `Quota: ${getSurveyQuotaText(survey)}`,
+      `Category: ${survey.category || 'General'}`,
+      `Difficulty: ${survey.difficulty}`,
+      `Target Panel: ${survey.targetPanel || 'all'}`,
+    ];
+    if (survey.targetRole) lines.push(`Target Role: ${survey.targetRole}`);
+    if (survey.targetIndustry) lines.push(`Target Industry: ${survey.targetIndustry}`);
+    if (survey.targetEmploymentStatus) lines.push(`Employment Status: ${survey.targetEmploymentStatus}`);
+    lines.push(`Description: ${survey.description}`);
+    if (survey.preScreener && survey.preScreener.length > 0) {
+      lines.push(
+        `Pre-Screener Questions (${survey.preScreener.length}): ${survey.preScreener
+          .map((q, i) => `${i + 1}. ${q.question}`)
+          .join(' | ')}`
+      );
+    }
+    if (fixedLink) {
+      lines.push(`Survey Link: ${fixedLink}`);
+    }
+    void copyToClipboard(lines.join('\n'), 'Survey details copied!');
+  };
 
   const [surveySearch, setSurveySearch] = useState('');
   const [resultFilterStatus, setResultFilterStatus] = useState<'all' | '1' | '2' | '3' | '4'>('all');
@@ -138,8 +202,9 @@ const PanelistDashboardPage: React.FC = () => {
       if (q) {
         const matchTitle = (r.surveyTitle || '').toLowerCase().includes(q);
         const matchPid = (r.pid || '').toLowerCase().includes(q);
+        const matchUid = (r.uid || '').toLowerCase().includes(q);
         const matchIp = (r.ipAddress || '').toLowerCase().includes(q);
-        return matchTitle || matchPid || matchIp;
+        return matchTitle || matchPid || matchUid || matchIp;
       }
       return true;
     });
@@ -354,23 +419,21 @@ const PanelistDashboardPage: React.FC = () => {
                       </div>
 
                       <div className="pt-2 border-t border-navy/10 flex items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1 font-mono text-xs text-navy-light">
-                          <Clock className="w-3.5 h-3.5" />
-                          {survey.timeEstimate}m
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2 font-mono text-xs text-navy-light">
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5" />
+                            LOI: {getSurveyLoi(survey)}m
+                          </span>
+                          <span>IR: {getSurveyIr(survey)}%</span>
+                          <span>Quota: {getSurveyQuotaText(survey)}</span>
+                        </div>
                         <PlayfulButton
                           variant="primary"
                           size="sm"
-                          onClick={() => navigate(getSurveyStartUrl(survey))}
-                          leftIcon={
-                            survey.isExternal ? (
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            ) : (
-                              <Play className="w-3.5 h-3.5" />
-                            )
-                          }
+                          onClick={() => setSelectedSurvey(survey)}
+                          leftIcon={<Eye className="w-3.5 h-3.5" />}
                         >
-                          Start Survey
+                          Details
                         </PlayfulButton>
                       </div>
                     </div>
@@ -465,11 +528,13 @@ const PanelistDashboardPage: React.FC = () => {
                     </div>
 
                     <div className="space-y-3 pt-3 border-t border-navy/10">
-                      <div className="flex items-center justify-between text-xs font-mono text-navy-light">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono text-navy-light">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3.5 h-3.5" />
-                          Est. {survey.timeEstimate} min
+                          LOI: {getSurveyLoi(survey)}m
                         </span>
+                        <span>IR: {getSurveyIr(survey)}%</span>
+                        <span>Quota: {getSurveyQuotaText(survey)}</span>
                         <span className="uppercase">
                           {survey.category || 'General'} • {survey.difficulty}
                         </span>
@@ -479,16 +544,10 @@ const PanelistDashboardPage: React.FC = () => {
                         variant="primary"
                         size="sm"
                         className="w-full"
-                        onClick={() => navigate(getSurveyStartUrl(survey))}
-                        leftIcon={
-                          survey.isExternal ? (
-                            <ExternalLink className="w-4 h-4" />
-                          ) : (
-                            <Play className="w-4 h-4" />
-                          )
-                        }
+                        onClick={() => setSelectedSurvey(survey)}
+                        leftIcon={<Eye className="w-4 h-4" />}
                       >
-                        Start Survey
+                        Details
                       </PlayfulButton>
                     </div>
                   </div>
@@ -518,7 +577,7 @@ const PanelistDashboardPage: React.FC = () => {
                     type="text"
                     value={resultSearch}
                     onChange={(e) => setResultSearch(e.target.value)}
-                    placeholder="Filter survey, PID, IP..."
+                    placeholder="Filter survey, PID, UID, IP..."
                     className="pl-9 pr-3 py-2 rounded-xl border-2 border-navy bg-white font-jakarta text-xs text-navy focus:outline-none"
                   />
                 </div>
@@ -551,6 +610,7 @@ const PanelistDashboardPage: React.FC = () => {
                     <tr className="border-b-2 border-navy/15 text-xs font-outfit uppercase tracking-wider text-navy-light">
                       <th className="py-3 px-3">Survey</th>
                       <th className="py-3 px-3">PID</th>
+                      <th className="py-3 px-3">UID</th>
                       <th className="py-3 px-3">Outcome</th>
                       <th className="py-3 px-3">IP Address</th>
                       <th className="py-3 px-3">Date & Time</th>
@@ -561,6 +621,7 @@ const PanelistDashboardPage: React.FC = () => {
                       <tr key={rec.id} className="hover:bg-periwinkle/20">
                         <td className="py-3 px-3 font-semibold text-navy">{rec.surveyTitle}</td>
                         <td className="py-3 px-3 font-mono text-xs text-navy-light">{rec.pid}</td>
+                        <td className="py-3 px-3 font-mono text-xs text-navy-light">{rec.uid || panelistUid || '-'}</td>
                         <td className="py-3 px-3">
                           {renderStatusBadge(rec.status, rec.statusText)}
                         </td>
@@ -579,6 +640,215 @@ const PanelistDashboardPage: React.FC = () => {
           </PlayfulCard>
         )}
       </main>
+
+      {/* Read-Only Survey Details Modal */}
+      {selectedSurvey && (
+        <div
+          className="fixed inset-0 z-50 bg-navy/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setSelectedSurvey(null)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] overflow-y-auto bg-white border-2 border-navy rounded-3xl shadow-hard p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="flex items-start justify-between gap-3 pb-4 border-b-2 border-navy/10">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <PlayfulBadge variant="green" size="sm">
+                    {selectedSurvey.status}
+                  </PlayfulBadge>
+                  <PlayfulBadge variant="mint" size="sm">
+                    Panelist Assigned
+                  </PlayfulBadge>
+                  <PlayfulBadge variant="lavender" size="sm">
+                    {selectedSurvey.isExternal ? 'External' : 'Internal'}
+                  </PlayfulBadge>
+                </div>
+                <h2 className="font-outfit font-bold text-2xl text-navy">
+                  {selectedSurvey.title}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedSurvey(null)}
+                aria-label="Close modal"
+                className="p-2 rounded-xl border-2 border-navy/20 text-navy hover:bg-periwinkle transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Key Survey Specs (Read-Only) */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div className="p-3 rounded-2xl border-2 border-navy/15 bg-periwinkle/40">
+                <p className="font-outfit text-xs text-navy-light flex items-center gap-1 mb-1">
+                  <Hash className="w-3.5 h-3.5 text-violet" />
+                  PID
+                </p>
+                <p className="font-mono font-bold text-sm text-navy break-all">
+                  {getSurveyPid(selectedSurvey)}
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl border-2 border-navy/15 bg-periwinkle/40">
+                <p className="font-outfit text-xs text-navy-light flex items-center gap-1 mb-1">
+                  <Globe className="w-3.5 h-3.5 text-violet" />
+                  Country
+                </p>
+                <p className="font-mono font-bold text-sm text-navy">
+                  {getSurveyCountry(selectedSurvey)}
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl border-2 border-navy/15 bg-periwinkle/40">
+                <p className="font-outfit text-xs text-navy-light flex items-center gap-1 mb-1">
+                  <Clock className="w-3.5 h-3.5 text-violet" />
+                  Length of Interview (LOI)
+                </p>
+                <p className="font-mono font-bold text-sm text-navy">
+                  {getSurveyLoi(selectedSurvey)} min
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl border-2 border-navy/15 bg-periwinkle/40">
+                <p className="font-outfit text-xs text-navy-light flex items-center gap-1 mb-1">
+                  <Percent className="w-3.5 h-3.5 text-violet" />
+                  Incidence Ratio (IR)
+                </p>
+                <p className="font-mono font-bold text-sm text-navy">
+                  {getSurveyIr(selectedSurvey)}%
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl border-2 border-navy/15 bg-periwinkle/40">
+                <p className="font-outfit text-xs text-navy-light flex items-center gap-1 mb-1">
+                  <Users className="w-3.5 h-3.5 text-violet" />
+                  Survey Quota
+                </p>
+                <p className="font-mono font-bold text-sm text-navy">
+                  {getSurveyQuotaText(selectedSurvey)}
+                </p>
+              </div>
+              <div className="p-3 rounded-2xl border-2 border-navy/15 bg-periwinkle/40">
+                <p className="font-outfit text-xs text-navy-light mb-1">Category & Difficulty</p>
+                <p className="font-outfit font-bold text-sm text-navy capitalize">
+                  {selectedSurvey.category || 'General'} • {selectedSurvey.difficulty}
+                </p>
+              </div>
+            </div>
+
+            {/* Description & Targeting Details */}
+            <div className="p-4 rounded-2xl border-2 border-navy/15 bg-white space-y-3">
+              <div>
+                <p className="font-outfit font-bold text-xs uppercase tracking-wider text-navy-light mb-1">
+                  Description
+                </p>
+                <p className="font-jakarta text-sm text-navy whitespace-pre-wrap">
+                  {selectedSurvey.description}
+                </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-3 pt-3 border-t border-navy/10 text-xs font-jakarta">
+                <div>
+                  <span className="text-navy-light">Target Panel: </span>
+                  <span className="font-semibold text-navy uppercase">
+                    {selectedSurvey.targetPanel || 'all'}
+                  </span>
+                </div>
+                {selectedSurvey.targetRole && (
+                  <div>
+                    <span className="text-navy-light">Target Role: </span>
+                    <span className="font-semibold text-navy">{selectedSurvey.targetRole}</span>
+                  </div>
+                )}
+                {selectedSurvey.targetIndustry && (
+                  <div>
+                    <span className="text-navy-light">Target Industry: </span>
+                    <span className="font-semibold text-navy">{selectedSurvey.targetIndustry}</span>
+                  </div>
+                )}
+                {selectedSurvey.targetEmploymentStatus && (
+                  <div>
+                    <span className="text-navy-light">Employment Status: </span>
+                    <span className="font-semibold text-navy">
+                      {selectedSurvey.targetEmploymentStatus}
+                    </span>
+                  </div>
+                )}
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-navy-light">IP Check: </span>
+                  <span className="font-semibold text-navy">
+                    {selectedSurvey.strictIpCheck !== false ? 'Enabled' : 'Disabled'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-navy-light">Unique UID Check: </span>
+                  <span className="font-semibold text-navy">
+                    {selectedSurvey.strictUidCheck !== false ? 'Enabled' : 'Disabled'}
+                  </span>
+                </div>
+              </div>
+
+              {selectedSurvey.preScreener && selectedSurvey.preScreener.length > 0 && (
+                <div className="pt-3 border-t border-navy/10">
+                  <p className="font-outfit font-bold text-xs uppercase tracking-wider text-navy-light mb-2">
+                    Pre-Screener Questions ({selectedSurvey.preScreener.length})
+                  </p>
+                  <ul className="space-y-1 text-xs font-jakarta text-navy list-disc pl-4">
+                    {selectedSurvey.preScreener.map((ps, idx) => (
+                      <li key={ps.id || idx}>{ps.question}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+
+            {/* Fixed Panelist Tracking Link (Read-Only) */}
+            {panelistUid && (
+              <div className="p-4 rounded-2xl border-2 border-navy bg-periwinkle/50 space-y-2">
+                <p className="font-outfit font-bold text-sm text-navy">
+                  Fixed Survey Link (Add UID at end)
+                </p>
+                <div className="p-3 rounded-xl border-2 border-navy/20 bg-white font-mono text-xs text-navy break-all select-all">
+                  {getFixedPanelistLink(selectedSurvey)}
+                </div>
+                <p className="font-jakarta text-[11px] text-navy-light">
+                  This link is fixed for your Panelist ID. Append each respondent&apos;s ID after{' '}
+                  <span className="font-mono font-bold text-navy">&amp;uid=</span> (just like vendor/panel links).
+                </p>
+              </div>
+            )}
+
+            {/* Read-only Copy Action Buttons */}
+            <div className="flex flex-col sm:flex-row gap-3 pt-1">
+              {panelistUid && (
+                <PlayfulButton
+                  variant="primary"
+                  size="sm"
+                  className="flex-1"
+                  onClick={() =>
+                    void copyToClipboard(
+                      getFixedPanelistLink(selectedSurvey),
+                      'Survey link copied! Append uid= before sharing.'
+                    )
+                  }
+                  leftIcon={<Copy className="w-4 h-4" />}
+                >
+                  Copy Survey Link
+                </PlayfulButton>
+              )}
+              <PlayfulButton
+                variant="secondary"
+                size="sm"
+                className="flex-1"
+                onClick={() => handleCopySurveyDetails(selectedSurvey)}
+                leftIcon={<Copy className="w-4 h-4" />}
+              >
+                Copy Survey Details
+              </PlayfulButton>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

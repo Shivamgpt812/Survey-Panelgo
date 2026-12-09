@@ -3,7 +3,8 @@ import mongoose from 'mongoose';
 export interface ISurveySession {
   id: string;
   identifier: string;
-  vendor_id: mongoose.Types.ObjectId;
+  vendor_id?: mongoose.Types.ObjectId | null;
+  panelist_id?: string | null;
   actual_user_id: string;
   survey_id?: string | null;
   vendor_pid?: string | null;
@@ -23,7 +24,13 @@ const surveySessionSchema = new mongoose.Schema(
     vendor_id: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Vendor',
-      required: true
+      required: false,
+      default: null
+    },
+    panelist_id: {
+      type: String,
+      required: false,
+      default: ''
     },
     actual_user_id: {
       type: String,

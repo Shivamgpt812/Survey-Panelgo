@@ -15,7 +15,15 @@ import { DecorativeBlob, DotGrid, IconCircle } from '@/components/decorations';
 import type { Survey, User, Vendor } from '@/types';
 import { validatePreScreener, type PreScreenerAnswer } from '@/lib/preScreenerValidation';
 import { apiGet, apiPost, API_BASE_URL } from '@/lib/api';
-import { clearVendorSession, getVendorPid, getVendorSession, storeVendorSession } from '@/lib/vendorSession';
+import {
+  clearPanelistSession,
+  clearVendorSession,
+  getPanelistSession,
+  getVendorPid,
+  getVendorSession,
+  storePanelistSession,
+  storeVendorSession,
+} from '@/lib/vendorSession';
 import { checkSurveyIpEntry, redirectBlockedEntry, saveSurveyEntryToken } from '@/lib/surveyIpGuard';
 import { BrandLogo } from '@/components/brand/BrandLogo';
 import { useToast } from '@/hooks/useToast';
@@ -58,10 +66,15 @@ const PreScreenerPage: React.FC = () => {
   
   console.log('PreScreenerPage loaded - UID:', uid);
 
-  // Check for vendor & optional PID from URL or active vendor session
+  // Check for vendor or panelist & optional PID from URL or active session
   const paramVendorId = searchParams.get('vendor') || searchParams.get('vendorId');
   const storedVendorId = getVendorSession();
   const effectiveVendorId = paramVendorId || storedVendorId;
+  const paramPanelistId = searchParams.get('panelist') || searchParams.get('panelistId');
+  const effectivePanelistId =
+    paramPanelistId ||
+    (!effectiveVendorId ? getPanelistSession() : null) ||
+    (!effectiveVendorId && user?.role === 'panelist' ? user.id : null);
   const vendorPid = (
     searchParams.get('pid') ||
     searchParams.get('PID') ||
@@ -103,6 +116,7 @@ const PreScreenerPage: React.FC = () => {
   // Helper function to navigate to dashboard or login
   const navigateToDashboard = () => {
     clearVendorSession();
+    clearPanelistSession();
     if (user) {
       if (user.role === 'panelist') {
         navigate('/panelist');
@@ -138,6 +152,13 @@ const PreScreenerPage: React.FC = () => {
         uid: effectiveUid,
         pid: vendorPid || undefined,
       }).catch((e) => console.warn('Survey session registration error:', e));
+    } else if (effectivePanelistId && effectiveUid && surveyId) {
+      await apiPost('/api/survey-session/register', {
+        surveyId,
+        panelistId: effectivePanelistId,
+        uid: effectiveUid,
+        pid: vendorPid || undefined,
+      }).catch((e) => console.warn('Panelist session registration error:', e));
     }
   };
 
@@ -146,12 +167,20 @@ const PreScreenerPage: React.FC = () => {
       setLoadingSurvey(false);
       return;
     }
-    const vendorQuery = effectiveVendorId ? `?vendor=${encodeURIComponent(effectiveVendorId)}` : '';
-    void apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}${vendorQuery}`, getStoredToken())
+    const qs = new URLSearchParams();
+    if (effectiveVendorId) qs.set('vendor', effectiveVendorId);
+    else if (effectivePanelistId) qs.set('panelist', effectivePanelistId);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    void apiGet<{ survey: Survey }>(`/api/surveys/${surveyId}${suffix}`, getStoredToken())
       .then((d) => setSurvey(d.survey))
       .catch(() => setSurvey(undefined))
       .finally(() => setLoadingSurvey(false));
-  }, [surveyId, effectiveVendorId]);
+  }, [surveyId, effectiveVendorId, effectivePanelistId]);
+
+  useEffect(() => {
+    if (effectiveVendorId || !paramPanelistId) return;
+    storePanelistSession(paramPanelistId, uid);
+  }, [effectiveVendorId, paramPanelistId, uid]);
 
   // Load vendor session on mount and register UID session with backend
   useEffect(() => {
@@ -203,7 +232,9 @@ const PreScreenerPage: React.FC = () => {
   }, [effectiveVendorId, uid, vendorPid, surveyId]);
 
   const missingExternalUid = Boolean(
-    survey?.isExternal && (!uid || uid.trim() === '') && !(user?.role === 'panelist' && user?.id)
+    survey?.isExternal &&
+      (!uid || uid.trim() === '') &&
+      !(user?.role === 'panelist' && user?.id && !paramPanelistId)
   );
 
   // Verify IP uniqueness on survey entry before allowing pre-screener / external redirect
@@ -221,6 +252,7 @@ const PreScreenerPage: React.FC = () => {
       surveyId: survey.id,
       stage: 'precheck',
       vendorId: effectiveVendorId,
+      panelistId: effectivePanelistId,
       uid: effectiveUid,
       pid: vendorPid,
       authToken: getStoredToken(),
@@ -247,7 +279,7 @@ const PreScreenerPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [survey, loadingSurvey, vendorReady, effectiveVendorId, uid, vendorPid, user?.id, navigate]);
+  }, [survey, loadingSurvey, vendorReady, effectiveVendorId, effectivePanelistId, uid, vendorPid, user?.id, navigate, missingExternalUid]);
 
   // Start tracking for non-vendor users when survey loads
   useEffect(() => {
@@ -273,13 +305,18 @@ const PreScreenerPage: React.FC = () => {
     const run = async () => {
       const effectiveUid = uid || (user?.id ? String(user.id) : '');
 
-      // Ensure vendor session is saved in MongoDB BEFORE redirecting away
+      // Ensure vendor or panelist session is saved in MongoDB BEFORE redirecting away
       await ensureSessionRegistered();
 
       if (!survey.isExternal) {
         saveSurveyEntryToken(survey.id, ipEntryTokenRef.current);
         if (vendorId) {
           const params = new URLSearchParams({ vendorId });
+          if (effectiveUid) params.set('uid', effectiveUid);
+          if (vendorPid) params.set('pid', vendorPid);
+          navigate(`/survey/${survey.id}/take?${params.toString()}`, { replace: true });
+        } else if (effectivePanelistId) {
+          const params = new URLSearchParams({ panelist: effectivePanelistId });
           if (effectiveUid) params.set('uid', effectiveUid);
           if (vendorPid) params.set('pid', vendorPid);
           navigate(`/survey/${survey.id}/take?${params.toString()}`, { replace: true });
@@ -524,6 +561,7 @@ const PreScreenerPage: React.FC = () => {
           {
             surveyId: survey!.id,
             vendorId: vendorId || undefined,
+            panelistId: effectivePanelistId || undefined,
             userId: effectiveUid || undefined,
             status: 'complete',
             preScreenerAnswers: answers,
@@ -585,6 +623,9 @@ const PreScreenerPage: React.FC = () => {
       }, 2000);
     } else {
       console.log('Non-vendor flow detected');
+      if (effectivePanelistId) {
+        await ensureSessionRegistered();
+      }
       if (survey!.isExternal) {
         await recordStart();
       }
@@ -598,14 +639,24 @@ const PreScreenerPage: React.FC = () => {
       setTimeout(() => {
         if (!survey!.isExternal) {
           saveSurveyEntryToken(survey!.id, ipEntryTokenRef.current);
-          console.log('Navigating to internal survey:', `/survey/${survey!.id}/take`);
-          navigate(`/survey/${survey!.id}/take`);
+          if (effectivePanelistId) {
+            const params = new URLSearchParams({ panelist: effectivePanelistId });
+            if (effectiveUid) params.set('uid', effectiveUid);
+            if (vendorPid) params.set('pid', vendorPid);
+            navigate(`/survey/${survey!.id}/take?${params.toString()}`);
+          } else {
+            navigate(`/survey/${survey!.id}/take`);
+          }
         } else if (survey!.link) {
           console.log('Opening external survey link:', survey!.link);
           const externalLink = resolveExternalSurveyLink(survey!.link, effectiveUid);
           console.log('External link with uid:', externalLink);
-          window.open(externalLink, '_blank');
-          navigateToDashboard();
+          if (effectivePanelistId) {
+            window.location.href = externalLink;
+          } else {
+            window.open(externalLink, '_blank');
+            navigateToDashboard();
+          }
         } else {
           console.log('No survey link, going to dashboard');
           navigateToDashboard();
@@ -629,6 +680,7 @@ const PreScreenerPage: React.FC = () => {
 
   const hidePointsReward = Boolean(
     vendorId ||
+      effectivePanelistId ||
       user?.role === 'panelist' ||
       survey.visibility === 'vendors_only' ||
       survey.visibility === 'panelist_only'

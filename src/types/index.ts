@@ -43,6 +43,11 @@ export interface Survey {
   isExternal: boolean;
   pointsReward: number;
   timeEstimate: number;
+  loi?: number;
+  incidenceRatio?: number;
+  quota?: number;
+  completesCount?: number;
+  pid?: string;
   status: "active" | "inactive";
   visibility?: "all" | "vendors_only" | "panelist_only";
   assignedPanelists?: string[];

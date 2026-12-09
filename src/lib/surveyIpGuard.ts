@@ -4,8 +4,9 @@ export interface SurveyEntryCheckResult {
   allowed: boolean;
   entryToken?: string;
   terminated?: boolean;
+  quotaFull?: boolean;
   securityTerminated?: boolean;
-  blockedReason?: 'country' | 'duplicate_ip' | 'duplicate_uid';
+  blockedReason?: 'country' | 'duplicate_ip' | 'duplicate_uid' | 'quota_full';
   hasVendorRedirect?: boolean;
   redirectUrl?: string;
   ipAddress?: string;
@@ -19,6 +20,10 @@ export function redirectBlockedEntry(
 ): void {
   if (res.hasVendorRedirect && res.redirectUrl) {
     window.location.href = res.redirectUrl;
+    return;
+  }
+  if (res.quotaFull || res.blockedReason === 'quota_full') {
+    navigate('/survey-result/quota-full', { replace: true });
     return;
   }
   if (res.terminated || res.blockedReason === 'duplicate_uid') {
@@ -57,11 +62,12 @@ export function checkSurveyIpEntry(params: {
   surveyId: string;
   stage: 'precheck' | 'take';
   vendorId?: string | null;
+  panelistId?: string | null;
   uid?: string | null;
   pid?: string | null;
   authToken?: string | null;
 }): Promise<SurveyEntryCheckResult> {
-  const { surveyId, stage, vendorId, uid, pid, authToken } = params;
+  const { surveyId, stage, vendorId, panelistId, uid, pid, authToken } = params;
   const hrefKey = typeof window !== 'undefined' ? window.location.href : surveyId;
   const cacheKey = `${stage}|${surveyId}|${hrefKey}`;
 
@@ -74,6 +80,7 @@ export function checkSurveyIpEntry(params: {
     `/api/surveys/${surveyId}/entry-check`,
     {
       vendorId: vendorId || undefined,
+      panelistId: panelistId || undefined,
       uid: uid || undefined,
       pid: pid || undefined,
       entryToken: entryToken || undefined,
