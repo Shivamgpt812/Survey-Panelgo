@@ -44,3 +44,19 @@ export function normalizeCountryCodes(input: unknown): string[] {
   }
   return Array.from(seen);
 }
+
+export function normalizeCountryLinks(input: unknown): Array<{ countryCode: string; link: string }> {
+  if (!Array.isArray(input)) return [];
+  const map = new Map<string, string>();
+  for (const row of input) {
+    if (!row || typeof row !== 'object') continue;
+    const code = String((row as any).countryCode || '').trim().toUpperCase();
+    const rawLink = String((row as any).link || '')
+      .replace(/[\u200B-\u200D\uFEFF]/g, '')
+      .trim();
+    if (/^[A-Z]{2}$/.test(code) && rawLink) {
+      map.set(code, rawLink);
+    }
+  }
+  return Array.from(map.entries()).map(([countryCode, link]) => ({ countryCode, link }));
+}

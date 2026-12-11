@@ -92,14 +92,22 @@ const PreScreenerPage: React.FC = () => {
   const [ipCheckReady, setIpCheckReady] = useState(false);
   const [ipAllowed, setIpAllowed] = useState(false);
   const ipEntryTokenRef = useRef<string>('');
+  const resolvedEntryLinkRef = useRef<string>('');
   const sessionRegPromiseRef = useRef<Promise<void> | null>(null);
+
+  const getTargetExternalLink = () =>
+    resolvedEntryLinkRef.current ||
+    survey?.link ||
+    survey?.countryLinks?.[0]?.link ||
+    '';
 
   const getEffectiveProjectPid = () => {
     if (vendorPid) return vendorPid;
     if ((survey as any)?.pid) return String((survey as any).pid);
-    if (survey?.link) {
+    const linkCandidate = getTargetExternalLink();
+    if (linkCandidate) {
       try {
-        const u = new URL(survey.link.trim());
+        const u = new URL(linkCandidate.trim());
         const p = u.searchParams.get('projectid') || u.searchParams.get('project_id') || u.searchParams.get('gid') || u.searchParams.get('pid');
         if (p && !/^(x{2,}|\[.*|\{.*)$/i.test(p.trim())) return p.trim();
       } catch {
@@ -266,6 +274,7 @@ const PreScreenerPage: React.FC = () => {
           return;
         }
         ipEntryTokenRef.current = res.entryToken || '';
+        resolvedEntryLinkRef.current = res.resolvedLink || '';
         setIpAllowed(true);
         setIpCheckReady(true);
       })
@@ -343,8 +352,9 @@ const PreScreenerPage: React.FC = () => {
         }
       }
 
-      if (survey.link) {
-        const targetLink = resolveExternalSurveyLink(survey.link, effectiveUid);
+      const rawTargetLink = getTargetExternalLink();
+      if (rawTargetLink) {
+        const targetLink = resolveExternalSurveyLink(rawTargetLink, effectiveUid);
         window.location.href = targetLink;
         return;
       }
@@ -442,7 +452,8 @@ const PreScreenerPage: React.FC = () => {
 
   if (preScreenerQuestions.length === 0) {
     const effectiveUid = uid || (user?.id ? String(user.id) : '');
-    const targetLink = survey.isExternal && survey.link ? resolveExternalSurveyLink(survey.link, effectiveUid) : '';
+    const rawTarget = getTargetExternalLink();
+    const targetLink = survey.isExternal && rawTarget ? resolveExternalSurveyLink(rawTarget, effectiveUid) : '';
     return (
       <div className="min-h-screen flex items-center justify-center bg-periwinkle p-4">
         <PlayfulCard className="p-8 text-center max-w-md">
@@ -608,9 +619,10 @@ const PreScreenerPage: React.FC = () => {
         colors: ['#7B61FF', '#FFD6E8', '#FFF2B2', '#D6F5E3'],
       });
       setTimeout(() => {
-        if (survey!.link) {
+        const rawTarget = getTargetExternalLink();
+        if (rawTarget) {
           // Send respondent to the external survey with ONLY uid (no vendorId exposed)
-          const externalLink = resolveExternalSurveyLink(survey!.link, effectiveUid);
+          const externalLink = resolveExternalSurveyLink(rawTarget, effectiveUid);
           console.log('Redirecting vendor respondent to external survey with uid:', externalLink);
           window.location.href = externalLink;
         } else if (vendor?.redirectLinks?.complete) {
@@ -647,19 +659,22 @@ const PreScreenerPage: React.FC = () => {
           } else {
             navigate(`/survey/${survey!.id}/take`);
           }
-        } else if (survey!.link) {
-          console.log('Opening external survey link:', survey!.link);
-          const externalLink = resolveExternalSurveyLink(survey!.link, effectiveUid);
-          console.log('External link with uid:', externalLink);
-          if (effectivePanelistId) {
-            window.location.href = externalLink;
+        } else {
+          const rawTarget = getTargetExternalLink();
+          if (rawTarget) {
+            console.log('Opening external survey link:', rawTarget);
+            const externalLink = resolveExternalSurveyLink(rawTarget, effectiveUid);
+            console.log('External link with uid:', externalLink);
+            if (effectivePanelistId) {
+              window.location.href = externalLink;
+            } else {
+              window.open(externalLink, '_blank');
+              navigateToDashboard();
+            }
           } else {
-            window.open(externalLink, '_blank');
+            console.log('No survey link, going to dashboard');
             navigateToDashboard();
           }
-        } else {
-          console.log('No survey link, going to dashboard');
-          navigateToDashboard();
         }
       }, 3000);
     }

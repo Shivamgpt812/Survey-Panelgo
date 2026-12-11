@@ -8,7 +8,7 @@ import crypto from 'crypto';
 import { connectDb } from './db.js';
 import { signToken } from './lib/auth.js';
 import { getClientIp } from './lib/clientIp.js';
-import { resolveCountryCode, normalizeCountryCodes } from './lib/geoIp.js';
+import { resolveCountryCode, normalizeCountryCodes, normalizeCountryLinks } from './lib/geoIp.js';
 import {
   isPlaceholderToken,
   extractPidFromSurveyDoc,
@@ -872,6 +872,20 @@ function isPanelistAssignedToSurvey(survey: any, panelistId: string): boolean {
   return assigned.length === 0 || assigned.includes(panelistId);
 }
 
+function resolveTargetSurveyLink(survey: any, countryCode: string): string {
+  const code = String(countryCode || '').trim().toUpperCase();
+  const links = Array.isArray(survey?.countryLinks) ? survey.countryLinks : [];
+  if (code && links.length > 0) {
+    const match = links.find(
+      (item: any) => String(item?.countryCode || '').trim().toUpperCase() === code && String(item?.link || '').trim()
+    );
+    if (match) {
+      return String(match.link).trim();
+    }
+  }
+  return String(survey?.link || '').trim();
+}
+
 function enrichSurveyPayload(surveyDoc: any, overrides: Record<string, unknown> = {}) {
   const json = typeof surveyDoc?.toJSON === 'function' ? surveyDoc.toJSON() : { ...surveyDoc };
   const sid = String(json.id || json._id || '');
@@ -1012,6 +1026,7 @@ app.post('/api/surveys', requireAdminOrSubAdmin, async (req: AuthedRequest, res)
           : Number(body.pointsReward || 0),
       assignedPanelists: normalizeStringIds(body.assignedPanelists),
       allowedCountries: normalizeCountryCodes(body.allowedCountries),
+      countryLinks: normalizeCountryLinks(body.countryLinks),
       createdBy: creatorId,
       createdByName: creatorName,
     });
@@ -1044,6 +1059,9 @@ app.patch('/api/surveys/:id', requireAdmin, async (req: AuthedRequest, res) => {
     const update = { ...(req.body || {}) } as Record<string, unknown>;
     if ('allowedCountries' in update) {
       update.allowedCountries = normalizeCountryCodes(update.allowedCountries);
+    }
+    if ('countryLinks' in update) {
+      update.countryLinks = normalizeCountryLinks(update.countryLinks);
     }
     if ('pid' in update) {
       update.pid = String(update.pid || '').trim();
@@ -1260,8 +1278,15 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
       .trim();
     const rawPid = String(pid || '').trim();
 
-    // 1. Enforce allowed countries if configured (Security Terminated - status 4)
-    const allowedCountries = normalizeCountryCodes(survey.allowedCountries);
+    // 1. Enforce allowed countries if configured (or derived when only country-specific links exist)
+    const configuredAllowed = normalizeCountryCodes(survey.allowedCountries);
+    const mappedCountries = normalizeCountryLinks(survey.countryLinks).map((c) => c.countryCode);
+    const allowedCountries =
+      configuredAllowed.length > 0
+        ? configuredAllowed
+        : !String(survey.link || '').trim() && mappedCountries.length > 0
+        ? mappedCountries
+        : [];
     if (allowedCountries.length > 0 && (!countryCode || !allowedCountries.includes(countryCode))) {
       await sendBlockedEntryResponse(req, res, {
         survey,
@@ -1279,6 +1304,8 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
       });
       return;
     }
+
+    const resolvedTargetLink = resolveTargetSurveyLink(survey, countryCode) || undefined;
 
     // 1b. Enforce survey quota if configured (> 0)
     const surveyQuota = Number(survey.quota || 0);
@@ -1311,6 +1338,7 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
         entryToken: '',
         ipAddress: clientIp,
         countryCode: countryCode || undefined,
+        resolvedLink: resolvedTargetLink,
         ipCheckDisabled: true,
       });
       return;
@@ -1333,6 +1361,7 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
         entryToken: tokenClean,
         ipAddress: clientIp,
         countryCode: countryCode || undefined,
+        resolvedLink: resolvedTargetLink,
       });
       return;
     }
@@ -1444,6 +1473,7 @@ app.post('/api/surveys/:id/entry-check', optionalAuth, async (req: AuthedRequest
       entryToken: visitEntryToken,
       ipAddress: clientIp,
       countryCode: countryCode || undefined,
+      resolvedLink: resolvedTargetLink,
     });
   } catch (e) {
     console.error('Survey entry-check failed:', e);

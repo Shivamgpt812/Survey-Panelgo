@@ -1,26 +1,6 @@
 import React, { useState } from 'react';
 import { Globe, Store, UserCheck, Check, ShieldAlert, MapPin, Plus, X } from 'lucide-react';
-
-const PRESET_COUNTRIES: Array<{ code: string; name: string }> = [
-  { code: 'US', name: 'United States' },
-  { code: 'GB', name: 'United Kingdom' },
-  { code: 'CA', name: 'Canada' },
-  { code: 'AU', name: 'Australia' },
-  { code: 'IN', name: 'India' },
-  { code: 'DE', name: 'Germany' },
-  { code: 'FR', name: 'France' },
-  { code: 'ES', name: 'Spain' },
-  { code: 'IT', name: 'Italy' },
-  { code: 'NL', name: 'Netherlands' },
-  { code: 'BR', name: 'Brazil' },
-  { code: 'MX', name: 'Mexico' },
-  { code: 'JP', name: 'Japan' },
-  { code: 'SG', name: 'Singapore' },
-  { code: 'AE', name: 'UAE' },
-  { code: 'SA', name: 'Saudi Arabia' },
-  { code: 'ZA', name: 'South Africa' },
-  { code: 'NZ', name: 'New Zealand' },
-];
+import { ALL_COUNTRIES, POPULAR_COUNTRIES, getCountryName } from '@/lib/countries';
 
 export type SurveyVisibilityOption = 'all' | 'vendors_only' | 'panelist_only';
 
@@ -287,7 +267,7 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
           {showCountryList && (
             <div className="pt-3 border-t border-navy/10 space-y-3">
               <div className="flex flex-wrap gap-2">
-                {PRESET_COUNTRIES.map((c) => {
+                {POPULAR_COUNTRIES.map((c) => {
                   const active = allowedCountries.includes(c.code);
                   return (
                     <button
@@ -315,7 +295,7 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
                 })}
 
                 {allowedCountries
-                  .filter((code) => !PRESET_COUNTRIES.some((p) => p.code === code))
+                  .filter((code) => !POPULAR_COUNTRIES.some((p) => p.code === code))
                   .map((customCode) => (
                     <button
                       key={customCode}
@@ -323,21 +303,39 @@ const SurveyVisibilitySelector: React.FC<SurveyVisibilitySelectorProps> = ({
                       onClick={() =>
                         onAllowedCountriesChange(allowedCountries.filter((x) => x !== customCode))
                       }
-                      className="px-3 py-1.5 rounded-xl border-2 bg-violet text-white border-navy font-mono text-xs font-bold flex items-center gap-1.5"
+                      className="px-3 py-1.5 rounded-xl border-2 bg-violet text-white border-navy font-jakarta text-xs font-bold flex items-center gap-1.5"
                     >
-                      {customCode}
+                      <span className="font-mono">{customCode}</span>
+                      <span>{getCountryName(customCode)}</span>
                       <X className="w-3 h-3" />
                     </button>
                   ))}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value=""
+                  onChange={(e) => {
+                    const code = e.target.value;
+                    if (code && !allowedCountries.includes(code)) {
+                      onAllowedCountriesChange([...allowedCountries, code]);
+                    }
+                  }}
+                  className="px-3 py-1.5 bg-white border-2 border-navy/25 rounded-xl font-jakarta text-xs font-semibold text-navy focus:outline-none focus:border-violet"
+                >
+                  <option value="">+ Select Any Country...</option>
+                  {ALL_COUNTRIES.map((c) => (
+                    <option key={c.code} value={c.code} disabled={allowedCountries.includes(c.code)}>
+                      {c.name} ({c.code})
+                    </option>
+                  ))}
+                </select>
                 <input
                   type="text"
                   maxLength={2}
                   value={customCountryInput}
                   onChange={(e) => setCustomCountryInput(e.target.value.toUpperCase())}
-                  placeholder="ISO code (e.g. NZ, IE, PH)"
+                  placeholder="ISO code (e.g. CH, IE, PH)"
                   className="px-3 py-1.5 bg-white border-2 border-navy/25 rounded-xl font-mono text-xs text-navy uppercase w-48 focus:outline-none focus:border-violet"
                 />
                 <button

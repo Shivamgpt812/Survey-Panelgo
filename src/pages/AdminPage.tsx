@@ -49,6 +49,7 @@ import type {
   Vendor,
   SurveyResponseRecord,
   ActivityLogEntry,
+  CountryLink,
 } from '@/types';
 import { downloadExcel } from '@/lib/excel';
 import SurveyLogs from '@/components/admin/SurveyLogs';
@@ -59,6 +60,7 @@ import PanelistsTab from '@/components/admin/PanelistsTab';
 import CreateSurveyTab from '@/components/admin/CreateSurveyTab';
 import SurveyVisibilitySelector, { type SurveyVisibilityOption } from '@/components/admin/SurveyVisibilitySelector';
 import CategorySelect from '@/components/admin/CategorySelect';
+import CountryLinksEditor from '@/components/admin/CountryLinksEditor';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
 import {
   LineChart,
@@ -144,6 +146,7 @@ const AdminPage: React.FC = () => {
     pid: '',
     description: '',
     link: '',
+    countryLinks: [] as CountryLink[],
     isExternal: true,
     pointsReward: 50,
     timeEstimate: 5,
@@ -290,6 +293,7 @@ const AdminPage: React.FC = () => {
       pid: survey.pid && survey.pid !== survey.id ? survey.pid : '',
       description: survey.description,
       link: survey.link || '',
+      countryLinks: survey.countryLinks || [],
       isExternal: survey.isExternal,
       pointsReward: survey.pointsReward,
       timeEstimate: survey.loi ?? survey.timeEstimate,
@@ -1110,8 +1114,13 @@ const AdminPage: React.FC = () => {
                             : 'All Users'}
                         </PlayfulBadge>
                         {survey.allowedCountries && survey.allowedCountries.length > 0 && (
-                          <PlayfulBadge variant="gray" size="sm">
+                          <PlayfulBadge variant="lavender" size="sm">
                             Geo: {survey.allowedCountries.join(', ')}
+                          </PlayfulBadge>
+                        )}
+                        {survey.countryLinks && survey.countryLinks.length > 0 && (
+                          <PlayfulBadge variant="mint" size="sm">
+                            Country Links: {survey.countryLinks.map((c) => c.countryCode).join(', ')}
                           </PlayfulBadge>
                         )}
                       </div>
@@ -1208,25 +1217,39 @@ const AdminPage: React.FC = () => {
                           </>
                         ) : (
                           <>
-                            <a
-                              href={survey.link ? (survey.link.startsWith('http') ? survey.link : `https://${survey.link}`) : '#'}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-periwinkle border-2 border-navy rounded-pill font-jakarta font-medium text-sm text-navy hover:bg-violet hover:text-white transition-colors"
-                            >
-                              <ExternalLink className="w-4 h-4" />
-                              View External Link
-                            </a>
+                            {(survey.link || (survey.countryLinks && survey.countryLinks.length > 0)) && (
+                              <a
+                                href={(() => {
+                                  const raw = survey.link || survey.countryLinks?.[0]?.link || '';
+                                  return raw.startsWith('http') ? raw : `https://${raw}`;
+                                })()}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-periwinkle border-2 border-navy rounded-pill font-jakarta font-medium text-sm text-navy hover:bg-violet hover:text-white transition-colors"
+                              >
+                                <ExternalLink className="w-4 h-4" />
+                                View External Link
+                              </a>
+                            )}
                             <button
                               onClick={() => {
-                                const link = survey.link && survey.link.startsWith('http') ? survey.link : `https://${survey.link}`;
-                                navigator.clipboard.writeText(link);
-                                addToast('✓ External link copied to clipboard!', 'success');
+                                if (survey.countryLinks && survey.countryLinks.length > 0) {
+                                  const link = `${window.location.origin}/survey/${survey.id}/precheck?uid=`;
+                                  navigator.clipboard.writeText(link);
+                                  addToast('✓ Geo-routed survey link copied! Add uid= before sharing.', 'success');
+                                } else {
+                                  const raw = survey.link || '';
+                                  const link = raw.startsWith('http') ? raw : `https://${raw}`;
+                                  navigator.clipboard.writeText(link);
+                                  addToast('✓ External link copied to clipboard!', 'success');
+                                }
                               }}
                               className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-white border-2 border-navy rounded-pill font-jakarta font-medium text-sm text-navy hover:bg-yellow/30 transition-colors"
                             >
                               <Copy className="w-4 h-4" />
-                              Copy External Link
+                              {survey.countryLinks && survey.countryLinks.length > 0
+                                ? 'Copy Survey Link (Geo-Routed)'
+                                : 'Copy External Link'}
                             </button>
                           </>
                         )}
@@ -1350,6 +1373,32 @@ const AdminPage: React.FC = () => {
                         rows={3}
                       />
                     </div>
+
+                    {formData.isExternal && (
+                      <div className="space-y-4">
+                        <div>
+                          <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                            Default External Survey Link {formData.countryLinks.length === 0 ? '*' : '(Fallback)'}
+                          </label>
+                          <input
+                            type="url"
+                            value={formData.link}
+                            onChange={(e) => setFormData({ ...formData, link: e.target.value })}
+                            placeholder="https://example.com/survey?uid=[identifier]"
+                            className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy focus:outline-none focus:shadow-[4px_4px_0_#7B61FF]"
+                            required={formData.isExternal && formData.countryLinks.length === 0}
+                          />
+                        </div>
+
+                        <CountryLinksEditor
+                          value={formData.countryLinks}
+                          onChange={(countryLinks) => setFormData({ ...formData, countryLinks })}
+                          onSyncAllowedCountries={(codes) =>
+                            setFormData((prev) => ({ ...prev, allowedCountries: codes }))
+                          }
+                        />
+                      </div>
+                    )}
 
                     <div className={`grid ${formData.visibility === 'all' ? 'sm:grid-cols-2 lg:grid-cols-4' : 'sm:grid-cols-3'} gap-4`}>
                       {formData.visibility === 'all' && (

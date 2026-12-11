@@ -9,6 +9,8 @@ export interface SurveyEntryCheckResult {
   blockedReason?: 'country' | 'duplicate_ip' | 'duplicate_uid' | 'quota_full';
   hasVendorRedirect?: boolean;
   redirectUrl?: string;
+  resolvedLink?: string;
+  countryCode?: string;
   ipAddress?: string;
   pid?: string;
   uid?: string;

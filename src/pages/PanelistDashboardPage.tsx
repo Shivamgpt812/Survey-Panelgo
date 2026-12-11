@@ -84,8 +84,11 @@ const PanelistDashboardPage: React.FC = () => {
 
   const getSurveyPid = (survey: Survey) => survey.pid || survey.id;
   const getSurveyCountry = (survey: Survey) => {
-    if (survey.allowedCountries && survey.allowedCountries.length > 0) {
-      return survey.allowedCountries.join(', ');
+    const allowed = survey.allowedCountries || [];
+    const mapped = (survey.countryLinks || []).map((c) => c.countryCode);
+    const combined = Array.from(new Set([...allowed, ...mapped].filter(Boolean)));
+    if (combined.length > 0) {
+      return combined.join(', ');
     }
     if (survey.targetCountry && survey.targetCountry.trim()) {
       return survey.targetCountry.trim();

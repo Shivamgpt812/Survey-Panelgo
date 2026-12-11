@@ -15,9 +15,16 @@ export function extractPidFromSurveyDoc(linkedSurvey: any, fallbackSurveyId = ''
   if (linkedSurvey.pid && !isPlaceholderToken(String(linkedSurvey.pid))) {
     return String(linkedSurvey.pid).trim();
   }
-  if (linkedSurvey.link) {
+  const candidateLinks: string[] = [];
+  if (linkedSurvey.link) candidateLinks.push(String(linkedSurvey.link).trim());
+  if (Array.isArray(linkedSurvey.countryLinks)) {
+    for (const row of linkedSurvey.countryLinks) {
+      if (row?.link) candidateLinks.push(String(row.link).trim());
+    }
+  }
+  for (const raw of candidateLinks) {
     try {
-      const extUrl = new URL(String(linkedSurvey.link).trim());
+      const extUrl = new URL(raw);
       const candidate =
         extUrl.searchParams.get('projectid') ||
         extUrl.searchParams.get('project_id') ||

@@ -23,12 +23,21 @@ const questionSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const countryLinkSchema = new mongoose.Schema(
+  {
+    countryCode: { type: String, required: true, uppercase: true, trim: true },
+    link: { type: String, required: true, trim: true },
+  },
+  { _id: false }
+);
+
 const surveySchema = new mongoose.Schema(
   {
     title: { type: String, required: true },
     pid: { type: String, default: '', trim: true },
     description: { type: String, required: true },
     link: { type: String },
+    countryLinks: { type: [countryLinkSchema], default: [] },
     isExternal: { type: Boolean, required: true },
     pointsReward: { type: Number, required: true },
     timeEstimate: { type: Number, required: true },

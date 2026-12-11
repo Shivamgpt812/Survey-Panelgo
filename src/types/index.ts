@@ -35,11 +35,17 @@ export interface PreScreenerQuestion {
   correctAnswer?: string; // For MCQ correct answer
 }
 
+export interface CountryLink {
+  countryCode: string;
+  link: string;
+}
+
 export interface Survey {
   id: string;
   title: string;
   description: string;
   link?: string;
+  countryLinks?: CountryLink[];
   isExternal: boolean;
   pointsReward: number;
   timeEstimate: number;

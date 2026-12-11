@@ -14,10 +14,11 @@ import { PlayfulCard, PlayfulButton } from '@/components/ui/playful';
 import { CustomPreScreenerForm } from '@/components/CustomPreScreenerForm';
 import SurveyVisibilitySelector, { type SurveyVisibilityOption } from '@/components/admin/SurveyVisibilitySelector';
 import CategorySelect from '@/components/admin/CategorySelect';
+import CountryLinksEditor from '@/components/admin/CountryLinksEditor';
 import { apiGet, apiPost } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/useToast';
-import type { PreScreenerQuestion, Survey } from '@/types';
+import type { CountryLink, PreScreenerQuestion, Survey } from '@/types';
 
 interface CreateSurveyTabProps {
   templateList?: PreScreenerQuestion[];
@@ -30,6 +31,7 @@ const initialFormState = {
   pid: '',
   description: '',
   link: '',
+  countryLinks: [] as CountryLink[],
   isExternal: true,
   pointsReward: 50,
   timeEstimate: 5,
@@ -280,17 +282,27 @@ const CreateSurveyTab: React.FC<CreateSurveyTabProps> = ({
             </div>
 
             {formData.isExternal && (
-              <div>
-                <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
-                  External Survey Link *
-                </label>
-                <input
-                  type="url"
-                  value={formData.link}
-                  onChange={(e) => setFormData({ ...formData, link: e.target.value })}
-                  placeholder="https://example.com/survey"
-                  className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy placeholder:text-navy/50 focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
-                  required={formData.isExternal}
+              <div className="space-y-4">
+                <div>
+                  <label className="font-outfit font-semibold text-sm text-navy mb-2 block">
+                    Default External Survey Link {formData.countryLinks.length === 0 ? '*' : '(Fallback)'}
+                  </label>
+                  <input
+                    type="url"
+                    value={formData.link}
+                    onChange={(e) => setFormData({ ...formData, link: e.target.value })}
+                    placeholder="https://example.com/survey?uid=[identifier]"
+                    className="w-full px-4 py-3 bg-white border-2 border-navy rounded-2xl font-jakarta text-base text-navy placeholder:text-navy/50 focus:outline-none focus:shadow-[4px_4px_0_#7B61FF] transition-all"
+                    required={formData.isExternal && formData.countryLinks.length === 0}
+                  />
+                </div>
+
+                <CountryLinksEditor
+                  value={formData.countryLinks}
+                  onChange={(countryLinks) => setFormData({ ...formData, countryLinks })}
+                  onSyncAllowedCountries={(codes) =>
+                    setFormData((prev) => ({ ...prev, allowedCountries: codes }))
+                  }
                 />
               </div>
             )}
